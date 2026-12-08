@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Meeting room worked calculation: Revit room acoustics</title>
+<meta name="claude:search" content="Worked example of the room acoustics calculation for one meeting room taken from a Revit model: room volume, bounding surfaces with finish materials, absorption area per octave band, RT60 by Sabine and Eyring, comparison with the target and the extra absorption needed. Change the floor, ceiling or wall finish and watch the result update. Dummy data.">
+<style>
+body{margin:0;background:#eef0f2;font:14px/1.5 "Segoe UI",system-ui,sans-serif;color:#1d1d1d;padding:16px}
+.w{max-width:1100px;margin:0 auto}h1{font-size:19px;margin:0 0 2px}h2{font-size:15px;margin:0 0 8px}
+.sub{color:#555;margin-bottom:12px;font-size:13px}
+.card{background:#fff;border:1px solid #d3d6d9;border-radius:6px;padding:12px 14px;margin-bottom:12px}
+.row{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}
+.kv{background:#f6f7f8;border-radius:4px;padding:6px 10px}.kv b{display:block;font-size:17px}.kv span{font-size:12px;color:#666}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}th,td{padding:4px 8px;border-bottom:1px solid #e6e6e6;text-align:right;white-space:nowrap}
+th:first-child,td:first-child,th.l,td.l{text-align:left}th{background:#f0f2f3;font-weight:600}
+tfoot td{font-weight:600;background:#fafafa}
+.sc{overflow-x:auto}select{font:inherit;padding:2px 4px;max-width:260px}
+.big{font-size:26px;font-weight:700}.pass{color:#1b7a43}.bad{color:#b3261e}.mid{color:#a86400}
+.src{font-size:12px;color:#666}code{background:#f0f2f3;padding:1px 5px;border-radius:3px}
+.eq{font:13px Consolas,monospace;background:#f6f7f8;padding:8px 10px;border-radius:4px;white-space:pre-wrap}
+.pill{display:inline-block;padding:1px 8px;border-radius:10px;font-size:12px;background:#e3f4e6}
+.pill.u{background:#ffe9b5}
+</style></head><body><div class="w">
+<h1>Meeting Room 2, Level 1: how the add-in calculates it</h1>
+<div class="sub">Dummy room from a sample hotel model. Steps 1 to 4 are exactly what the add-in does after you click Analyse on this room. Change the finishes in step 2 to see the result move.</div>
+
+<div class="card"><h2>1. Read from Revit (room geometry)</h2>
+<div class="row">
+<div class="kv"><span>Room number / name</span><b>0127 Meeting Room 2</b></div>
+<div class="kv"><span>Size (clear, finish faces)</span><b>8.0 × 4.0 × 3.0 m</b></div>
+<div class="kv"><span>Volume (from room solid)</span><b id="vol"></b></div>
+<div class="kv"><span>Floor area</span><b>32.0 m²</b></div>
+<div class="kv"><span>Room type (guessed from name)</span><b>Meeting room</b></div>
+<div class="kv"><span>Target RT mid-frequency</span><b>0.4 to 0.7 s</b></div>
+</div></div>
+
+<div class="card"><h2>2. Bounding surfaces and finishes (Revit element, material, area)</h2>
+<div class="sc"><table><thead><tr><th>Revit element</th><th class="l">Revit material read</th><th>Area m²</th><th class="l">Acoustic material (change to test)</th></tr></thead><tbody id="surf"></tbody>
+<tfoot><tr><td colspan="2">Total envelope</td><td id="tot"></td><td></td></tr></tfoot></table></div>
+<div class="src">Areas are the room-side sub-faces from <code>SpatialElementGeometryCalculator</code>. Walls total 2 × (8 + 4) × 3 = 72 m², split into 20 m² of glass partition, 2.1 m² door and 49.9 m² plasterboard wall. Floor and ceiling are 32 m² each, so the envelope is 136 m².</div></div>
+
+<div class="card"><h2>3. Absorption area per octave band: A = Σ (area × α)</h2>
+<div class="sc"><table id="abs"></table></div></div>
+
+<div class="card"><h2>4. Reverberation time</h2>
+<div class="eq" id="eq"></div>
+<div class="sc" style="margin-top:8px"><table id="rt"></table></div>
+<div style="margin-top:10px;display:flex;gap:24px;flex-wrap:wrap;align-items:baseline">
+<div>Mid-frequency RT (mean of 500 Hz and 1 kHz), Sabine: <span class="big" id="rtmid"></span> s</div>
+<div>Target 0.4 to 0.7 s: <span class="big" id="status"></span></div></div>
+<div id="fix" style="margin-top:8px"></div></div>
+
+<div class="card"><h2>5. What gets written back to the Revit room</h2>
+<div class="sc"><table id="wb"></table></div>
+<div class="src">These are the shared parameters the add-in creates on Rooms. Add them to a room schedule to list every room's result.</div></div>
+</div>
+<script>
+const B=[125,250,500,1000,2000,4000],AIR=[.4,1.0,1.9,3.7,9.7,32.8];
+const M={
+gypsum_wall:["Gypsum board on studs",[.29,.10,.05,.04,.07,.09]],
+glass:["Glass, large pane",[.35,.25,.18,.12,.07,.04]],
+door_timber:["Timber door",[.15,.11,.10,.07,.06,.07]],
+carpet_thin:["Carpet, thin, on concrete",[.02,.06,.14,.37,.60,.65]],
+carpet_heavy:["Carpet, heavy, with underlay",[.08,.24,.57,.69,.71,.73]],
+floor_hard:["Hard floor (vinyl, tile)",[.02,.02,.03,.03,.03,.02]],
+ceil_gypsum:["Gypsum board ceiling",[.20,.15,.10,.08,.07,.07]],
+ceil_mineral:["Mineral fibre tile (NRC ~0.7)",[.50,.55,.65,.75,.80,.80]],
+ceil_perf:["Perforated gypsum + mineral wool",[.35,.55,.70,.70,.60,.45]],
+wall_absorber:["Fabric absorptive wall panel 50 mm",[.15,.50,.90,1,1,.95]]};
+const V=96;
+// element, revit material, area, material id, selectable options
+const S=[
+["Floor: Generic 75","Carpet Tile - Grey",32,"carpet_thin",["carpet_thin","carpet_heavy","floor_hard"]],
+["Ceiling: Compound 600x600","Gypsum Wall Board",32,"ceil_gypsum",["ceil_gypsum","ceil_mineral","ceil_perf"]],
+["Wall: Interior 125 Partition","Gypsum Wall Board",49.9,"gypsum_wall",["gypsum_wall","wall_absorber"]],
+["Wall: Storefront (glass partition)","Glazing - Clear",20,"glass",["glass"]],
+["Door: Single Flush","Door Leaf Veneer",2.1,"door_timber",["door_timber"]]];
+const f=(x,n=2)=>x.toFixed(n);
+function run(){
+ const tot=S.reduce((a,s)=>a+s[2],0);
+ // reconcile envelope: 2*32 + 2*(8+4)*3 = 136
+ document.getElementById("vol").textContent=V+" m³";
+ document.getElementById("tot").textContent=f(tot,1);
+ const A=B.map(()=>0);
+ S.forEach(s=>{M[s[3]][1].forEach((a,b)=>A[b]+=s[2]*a)});
+ // surfaces table
+ const tb=document.getElementById("surf");tb.innerHTML="";
+ S.forEach((s,i)=>{const tr=document.createElement("tr");
+  const sel=s[4].length>1?`<select onchange="S[${i}][3]=this.value;run()">${s[4].map(k=>`<option value="${k}" ${k===s[3]?"selected":""}>${M[k][0]}</option>`).join("")}</select>`:M[s[3]][0];
+  tr.innerHTML=`<td>${s[0]}</td><td class="l">${s[1]} <span class="pill">matched</span></td><td>${f(s[2],1)}</td><td class="l">${sel}</td>`;tb.appendChild(tr)});
+ // absorption table
+ let h="<thead><tr><th>Surface</th><th>Area m²</th>"+B.map(b=>`<th>α ${b}</th>`).join("")+B.map(b=>`<th>S·α ${b}</th>`).join("")+"</tr></thead><tbody>";
+ S.forEach(s=>{const a=M[s[3]][1];h+=`<tr><td>${s[0].split(":")[0]}</td><td>${f(s[2],1)}</td>${a.map(x=>`<td>${f(x)}</td>`).join("")}${a.map(x=>`<td>${f(x*s[2],1)}</td>`).join("")}</tr>`});
+ h+=`</tbody><tfoot><tr><td>Total A (m² Sabins)</td><td>${f(tot,1)}</td>${B.map(()=>"<td></td>").join("")}${A.map(x=>`<td>${f(x,1)}</td>`).join("")}</tr><tr><td>Mean α = A / S</td><td></td>${B.map(()=>"<td></td>").join("")}${A.map(x=>`<td>${f(x/tot)}</td>`).join("")}</tr></tfoot>`;
+ document.getElementById("abs").innerHTML=h;
+ // RT
+ const sab=[],eyr=[];
+ B.forEach((_,b)=>{const air=4*(AIR[b]/4343)*V,a=Math.min(A[b]/tot,.999);sab.push(.161*V/(A[b]+air));eyr.push(.161*V/(-tot*Math.log(1-a)+air))});
+ const mid=a=>(a[2]+a[3])/2,ms=mid(sab),me=mid(eyr);
+ document.getElementById("rt").innerHTML=`<thead><tr><th>Band Hz</th>${B.map(b=>`<th>${b}</th>`).join("")}<th>Mid (500/1k)</th></tr></thead><tbody>
+ <tr><td>RT Sabine s</td>${sab.map(x=>`<td>${f(x)}</td>`).join("")}<td><b>${f(ms)}</b></td></tr>
+ <tr><td>RT Eyring s</td>${eyr.map(x=>`<td>${f(x)}</td>`).join("")}<td><b>${f(me)}</b></td></tr></tbody>`;
+ const i=2;
+ document.getElementById("eq").textContent=
+ `Sabine at 500 Hz:  T = 0.161 × V / (A + 4mV)\n                     = 0.161 × ${V} / (${f(A[i],1)} + ${f(4*(AIR[i]/4343)*V,2)})  =  ${f(sab[i])} s\nEyring at 500 Hz:  T = 0.161 × V / (−S × ln(1 − A/S) + 4mV)\n                     = 0.161 × ${V} / (−${f(tot,1)} × ln(1 − ${f(A[i]/tot,3)}) + ${f(4*(AIR[i]/4343)*V,2)})  =  ${f(eyr[i])} s`;
+ document.getElementById("rtmid").textContent=f(ms);
+ const st=ms>.705?"Too live":ms<.395?"Too dead":"Pass";
+ const el=document.getElementById("status");el.textContent=st;el.className="big "+(st==="Pass"?"pass":st==="Too live"?"bad":"mid");
+ let fix="";
+ if(st==="Too live"){const need=.161*V/.7-4*((AIR[2]+AIR[3])/2/4343)*V-(A[2]+A[3])/2;fix=`To reach 0.7 s add about <b>${f(need,1)} m²</b> Sabins at mid frequencies, for example about ${f(need/.9,1)} m² of a 50 mm fabric wall absorber (α 0.9), less the plasterboard area it replaces.`}
+ else if(st==="Pass")fix="Within the target range. No extra absorption needed for this criterion.";
+ document.getElementById("fix").innerHTML=fix;
+ document.getElementById("wb").innerHTML=`<thead><tr><th>Parameter</th><th>Value written</th></tr></thead><tbody>
+ <tr><td>AC_RoomType</td><td>meeting</td></tr><tr><td>AC_RT60_Mid_s</td><td>${f(ms,3)}</td></tr><tr><td>AC_RT60_Sabine_Mid_s</td><td>${f(ms,3)}</td></tr><tr><td>AC_RT60_Eyring_Mid_s</td><td>${f(me,3)}</td></tr>
+ <tr><td>AC_RT60_Target</td><td>0.4 - 0.7 s</td></tr><tr><td>AC_RT60_Status</td><td>${st}</td></tr><tr><td>AC_Extra_Absorption_m2</td><td>${st==="Too live"?f(.161*V/.7-4*((AIR[2]+AIR[3])/2/4343)*V-(A[2]+A[3])/2,3):"0.000"}</td></tr></tbody>`;
+}
+run();
+</script></body></html>

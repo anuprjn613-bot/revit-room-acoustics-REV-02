@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Room Acoustics for Revit: window preview</title>
+<meta name="claude:search" content="Interactive preview of a Revit room acoustics add-in window. Shows sample hotel rooms with RT60 by Sabine or Eyring, target ranges, pass or fail status, STI and a material mapping tab. Change room types, formula or materials and the results recalculate. Looks like a Windows desktop dialog.">
+<style>
+:root{--bg:#f3f3f3;--line:#c9c9c9;--ink:#1d1d1d;--mut:#666;--ok:#e3f4e6;--live:#fbe4e0;--dead:#fff1d6;--acc:#1f6f8b}
+*{box-sizing:border-box}body{margin:0;font:13px/1.4 "Segoe UI",system-ui,sans-serif;color:var(--ink);background:#d9dde1;padding:14px}
+.note{max-width:1180px;margin:0 auto 10px;color:#333;font-size:12.5px}
+.win{max-width:1180px;margin:0 auto;background:var(--bg);border:1px solid #8a8f94;box-shadow:0 6px 24px #0003}
+.title{background:#fff;padding:7px 12px;border-bottom:1px solid var(--line);font-size:12px}
+.bar{display:flex;flex-wrap:wrap;gap:8px 10px;align-items:center;padding:8px 10px;border-bottom:1px solid var(--line)}
+.bar label{display:flex;align-items:center;gap:4px}
+select,input[type=number],button{font:inherit;padding:3px 6px;border:1px solid #999;background:#fff}
+input[type=number]{width:54px}button{background:#e8e8e8;padding:3px 10px;cursor:pointer}button:hover{background:#dcdcdc}
+.tabs{display:flex;gap:2px;padding:6px 10px 0}.tab{padding:5px 14px;border:1px solid var(--line);border-bottom:none;background:#e6e6e6;cursor:pointer}
+.tab.on{background:#fff;font-weight:600}
+.pane{background:#fff;border-top:1px solid var(--line);margin:0 10px;min-height:200px}
+table{border-collapse:collapse;width:100%}th,td{padding:4px 8px;border-bottom:1px solid #e3e3e3;text-align:left;white-space:nowrap}
+th{background:#f0f0f0;font-weight:600;position:sticky;top:0}
+tbody tr{cursor:pointer}tbody tr.sel{outline:2px solid var(--acc);outline-offset:-2px}
+tr.Pass{background:var(--ok)}tr.Live{background:var(--live)}tr.Dead{background:var(--dead)}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:10px;margin:0 10px 10px;background:#fff;border-top:1px solid var(--line)}
+@media(max-width:900px){.grid{grid-template-columns:1fr}}
+pre{margin:0;font:12px/1.5 Consolas,monospace;white-space:pre-wrap}
+.status{padding:6px 12px;color:#333;border-top:1px solid var(--line);font-size:12px}
+svg text{font-size:11px;fill:#333}.chip{display:inline-block;padding:0 6px;border-radius:9px;font-size:11.5px}
+.h{font-weight:600;margin:0 0 4px}
+.tbl-wrap{overflow:auto;max-height:260px}
+</style></head><body>
+<div class="note"><b>Preview only.</b> This runs the same RT60, Eyring, criteria and STI formulas as the add-in's core library, on made-up hotel rooms. The real window reads rooms from Revit (not tested yet in Revit). Click a row, change a room type, formula or a material mapping.</div>
+<div class="win">
+<div class="title">Room Acoustics &nbsp;<span style="color:var(--mut)">(sample model: Marina Crest Hotel, dummy data)</span></div>
+<div class="bar">
+<label>Rooms: <select><option>Selected rooms (or all if none)</option><option>Rooms visible in active view</option><option>All placed rooms</option></select></label>
+<label>Formula: <select id="formula"><option>Sabine</option><option>Eyring</option></select></label>
+<label><input type="checkbox" id="air" checked> Air absorption</label>
+<label>Furnishings % of floor: <input type="number" id="furn" value="0" min="0" max="100"></label>
+<label>STI distance m: <input type="number" id="dist" value="4" min="1" step="0.5"></label>
+<button onclick="toast('In Revit: re-reads geometry from the selected rooms.')">Analyse</button>
+<button onclick="toast('In Revit: creates AC_* shared parameters on Rooms and writes values.')">Write to Revit</button>
+<button onclick="exportCsv()">Copy CSV</button>
+<button onclick="toast('Opens materials.csv and criteria.csv from %APPDATA%\\RoomAcoustics.')">Edit materials / targets</button>
+</div>
+<div class="tabs"><div class="tab on" id="t1" onclick="tab(1)">Rooms</div><div class="tab" id="t2" onclick="tab(2)">Material mapping</div></div>
+<div class="pane" id="p1"><div class="tbl-wrap"><table><thead><tr><th>No.</th><th>Name</th><th>Level</th><th>Room type (editable)</th><th class="n">Vol m³</th><th class="n">Floor m²</th><th class="n">RT mid Sabine</th><th class="n">RT mid Eyring</th><th>Target</th><th>Status</th><th class="n">Extra absorption m²</th><th>STI</th></tr></thead><tbody id="rows"></tbody></table></div></div>
+<div class="pane" id="p2" style="display:none;padding:0"><table><thead><tr><th>Revit material / type name</th><th class="n">Total area m²</th><th>Acoustic material (pick to override)</th></tr></thead><tbody id="map"></tbody></table></div>
+<div class="grid" id="detail"><div><div class="h" id="dh"></div><pre id="dt"></pre></div><div><div class="h">RT60 by octave band vs target</div><svg id="chart" viewBox="0 0 520 250" width="100%"></svg></div></div>
+<div class="status" id="st">Sample data loaded. Results are screening-level, diffuse-field estimates.</div>
+</div>
+<script>
+const B=[125,250,500,1000,2000,4000], AIR=[.4,1.0,1.9,3.7,9.7,32.8], AIR8=117;
+const M={
+concrete:["Concrete, bare or painted",[.01,.01,.02,.02,.02,.03]],
+gypsum_wall:["Gypsum board on studs (12.5 mm)",[.29,.10,.05,.04,.07,.09]],
+plaster_solid:["Plaster / render on solid wall",[.01,.02,.02,.03,.04,.05]],
+glass:["Glass, large pane",[.35,.25,.18,.12,.07,.04]],
+door_timber:["Timber door / panel on frame",[.15,.11,.10,.07,.06,.07]],
+wood_panel:["Timber panelling on battens",[.28,.22,.17,.09,.10,.11]],
+stone_clad:["Stone / marble / ceramic",[.01,.01,.01,.02,.02,.02]],
+floor_hard:["Hard floor (vinyl, tile, screed)",[.02,.02,.03,.03,.03,.02]],
+floor_timber:["Timber / parquet floor",[.04,.04,.07,.06,.06,.07]],
+carpet_thin:["Carpet, thin, on concrete",[.02,.06,.14,.37,.60,.65]],
+carpet_heavy:["Carpet, heavy, with underlay",[.08,.24,.57,.69,.71,.73]],
+ceil_gypsum:["Gypsum board ceiling (suspended)",[.20,.15,.10,.08,.07,.07]],
+ceil_mineral:["Mineral fibre tile (NRC ~0.7)",[.50,.55,.65,.75,.80,.80]],
+ceil_perf:["Perforated gypsum + mineral wool",[.35,.55,.70,.70,.60,.45]],
+wall_absorber:["Fabric absorptive wall panel 50 mm",[.15,.50,.90,1,1,.95]],
+curtain:["Heavy curtain, draped",[.07,.31,.49,.75,.70,.60]],
+furnishings:["Furnishings allowance (per m² floor)",[.10,.20,.30,.35,.40,.40]]};
+const C={
+guestroom:["Hotel guest room",.3,.6],corridor:["Corridor",0,1.0],lobby:["Lobby / reception",.8,1.5],
+restaurant:["Restaurant / dining",.6,1.0],ballroom:["Ballroom",1.0,1.6],meeting:["Meeting room",.4,.7],gym:["Gym / fitness",0,1.2]};
+// sample rooms: surfaces as [revit label, revit material name, area, library id, matched]
+const R=[
+{no:"1204",name:"Guest Room",lvl:"L12",type:"guestroom",vol:62,fa:23,s:[["Floor: Carpet","Carpet Tile - Grey",23,"carpet_thin",1],["Ceiling: GWB","Gypsum Wall Board",23,"ceil_gypsum",1],["Wall: Int 125","Gypsum Wall Board",58,"gypsum_wall",1],["Window","Glazing - Low-E",5.5,"glass",1],["Door","Door Leaf Veneer",2.1,"door_timber",1],["Wardrobe","Oak Veneer",5,"wood_panel",1]]},
+{no:"1200",name:"Corridor",lvl:"L12",type:"corridor",vol:150,fa:56,s:[["Floor","Carpet Heavy Axminster",56,"carpet_heavy",1],["Ceiling","Gypsum Wall Board",56,"ceil_gypsum",1],["Wall","Wall Covering Vinyl",120,"plaster_solid",0],["Doors","Door Leaf Veneer",24,"door_timber",1]]},
+{no:"0001",name:"Main Lobby",lvl:"GF",type:"lobby",vol:2100,fa:420,s:[["Floor","Marble Polished",420,"stone_clad",1],["Ceiling","Gypsum Wall Board",420,"ceil_gypsum",1],["Wall","Marble Cladding",360,"stone_clad",1],["Curtain wall","Glazing - Low-E",190,"glass",1],["Feature wall","Timber Slats",90,"wood_panel",1]]},
+{no:"0014",name:"Restaurant",lvl:"GF",type:"restaurant",vol:780,fa:260,s:[["Floor","Porcelain Tile",260,"stone_clad",1],["Ceiling","Acoustic Ceiling Tile 600x600",260,"ceil_mineral",1],["Wall","Plaster Paint",190,"plaster_solid",1],["Glazing","Glazing - Low-E",70,"glass",1]]},
+{no:"0120",name:"Ballroom",lvl:"L1",type:"ballroom",vol:3600,fa:600,s:[["Floor","Carpet Heavy Axminster",600,"carpet_heavy",1],["Ceiling","Gypsum Wall Board",600,"ceil_gypsum",1],["Wall","Gypsum Wall Board",640,"gypsum_wall",1],["Wall","Timber Slats",120,"wood_panel",1]]},
+{no:"0127",name:"Meeting Room 2",lvl:"L1",type:"meeting",vol:96,fa:32,s:[["Floor","Carpet Tile - Grey",32,"carpet_thin",1],["Ceiling","Gypsum Wall Board",32,"ceil_gypsum",1],["Wall","Gypsum Wall Board",70,"gypsum_wall",1],["Glass partition","Glazing - Clear",26,"glass",1]]},
+{no:"B105",name:"Fitness Studio",lvl:"B1",type:"gym",vol:520,fa:170,s:[["Floor","Rubber Sports Floor",170,"floor_hard",0],["Ceiling","Concrete Soffit",170,"concrete",1],["Wall","Mirror Glass",70,"glass",1],["Wall","Plaster Paint",190,"plaster_solid",1]]}];
+let sel=0,fm="Sabine";
+const $=id=>document.getElementById(id);
+function opts(){return{air:$("air").checked,eyr:$("formula").value==="Eyring",furn:(+$("furn").value||0)/100,d:+$("dist").value||4}}
+const airM=(b,on)=>on?AIR[b]/4343:0;
+function sti(T,A,d,Q){const fm=[.63,.8,1,1.25,1.6,2,2.5,3.15,4,5,6.3,8,10,12.5],al=[.085,.127,.230,.233,.309,.224,.173],be=[.085,.078,.065,.011,.047,.095];
+const mt=[];for(let k=0;k<7;k++){const dr=(Q/(4*Math.PI*d*d))/(4/A[k]);let s=0;for(const f of fm){let m=1/Math.sqrt(1+(2*Math.PI*f*T[k]/13.8)**2);m=(dr+m)/(dr+1);m=Math.min(m,.99999);let q=10*Math.log10(m/(1-m));q=Math.max(-15,Math.min(15,q));s+=(q+15)/30}mt.push(s/fm.length)}
+let v=0;for(let k=0;k<7;k++)v+=al[k]*mt[k];for(let k=0;k<6;k++)v-=be[k]*Math.sqrt(mt[k]*mt[k+1]);return Math.max(0,Math.min(1,v))}
+const rate=v=>v>.75?"Excellent":v>.6?"Good":v>.45?"Fair":v>.3?"Poor":"Bad";
+function calc(r){const o=opts(),S=r.s.reduce((a,x)=>a+x[2],0),V=r.vol,A=B.map(()=>0);
+r.s.forEach(x=>{const al=M[x[3]][1];B.forEach((_,b)=>A[b]+=x[2]*al[b])});
+if(o.furn>0)B.forEach((_,b)=>A[b]+=r.fa*o.furn*M.furnishings[1][b]);
+const sab=[],eyr=[],ma=[];
+B.forEach((_,b)=>{const air=4*airM(b,o.air)*V,a=Math.min(A[b]/S,.999);ma.push(A[b]/S);sab.push(.161*V/(A[b]+air));eyr.push(.161*V/(-S*Math.log(1-a)+air))});
+const sel=o.eyr?eyr:sab,mid=a=>(a[2]+a[3])/2,c=C[r.type];
+let status="No criterion";if(c){status=(c[2]>0&&mid(sel)>c[2]+.005)?"Too live":(c[1]>0&&mid(sel)<c[1]-.005)?"Too dead":"Pass"}
+let extra=0;if(status==="Too live"){const need=.161*V/c[2]-4*(airM(2,o.air)+airM(3,o.air))/2*V;extra=Math.max(0,need-(A[2]+A[3])/2)}
+const T7=[...sel],A7=B.map((_,b)=>A[b]+4*airM(b,o.air)*V),air8=4*(o.air?AIR8/4343:0)*V,a8=Math.min(A[5]/S,.999);
+T7.push(o.eyr?.161*V/(-S*Math.log(1-a8)+air8):.161*V/(A[5]+air8));A7.push(A[5]+air8);
+const st=sti(T7,A7,o.d,2);return{S,A,sab,eyr,sel,ma,mid:mid(sel),ms:mid(sab),me:mid(eyr),status,extra,sti:st,c,cd:.057*Math.sqrt(2*V/mid(sab))}}
+function render(){const tb=$("rows");tb.innerHTML="";R.forEach((r,i)=>{r.res=calc(r);const q=r.res,cl=q.status==="Pass"?"Pass":q.status==="Too live"?"Live":q.status==="Too dead"?"Dead":"";
+const tr=document.createElement("tr");tr.className=cl+(i===sel?" sel":"");
+const tgt=q.c?((q.c[1]>0&&q.c[2]>0)?q.c[1]+" - "+q.c[2]:q.c[2]>0?"<= "+q.c[2]:">= "+q.c[1])+" s":"-";
+tr.innerHTML=`<td>${r.no}</td><td>${r.name}</td><td>${r.lvl}</td><td><select onclick="event.stopPropagation()" onchange="setType(${i},this.value)"><option value="">(none)</option>${Object.entries(C).map(([k,v])=>`<option value="${k}" ${k===r.type?"selected":""}>${v[0]}</option>`).join("")}</select></td><td class="n">${r.vol.toFixed(0)}</td><td class="n">${r.fa.toFixed(0)}</td><td class="n">${q.ms.toFixed(2)}</td><td class="n">${q.me.toFixed(2)}</td><td>${tgt}</td><td><b>${q.status}</b></td><td class="n">${q.extra>0?q.extra.toFixed(1):""}</td><td>${q.sti.toFixed(2)} ${rate(q.sti)}</td>`;
+tr.onclick=()=>{sel=i;render()};tb.appendChild(tr)});detail();mapRender()}
+function setType(i,v){R[i].type=v;render()}
+function detail(){const r=R[sel],q=r.res,o=opts(),f=o.eyr?"Eyring":"Sabine",p=(a,n=2)=>a.map(v=>v.toFixed(n).padStart(7)).join("");
+$("dh").textContent=`${r.no} ${r.name}   V = ${r.vol} m³   S = ${q.S.toFixed(1)} m²   RTmid ${f}: ${q.mid.toFixed(2)} s`;
+let t="Band (Hz)      "+B.map(b=>String(b).padStart(7)).join("")+"\nRT Sabine (s)  "+p(q.sab)+"\nRT Eyring (s)  "+p(q.eyr)+"\nMean alpha     "+p(q.ma)+"\n\nSurfaces (area m², Revit material -> acoustic material)\n";
+r.s.slice().sort((a,b)=>b[2]-a[2]).forEach(x=>{const m=(M[curMap(x)]||[""])[0];t+=`  ${x[2].toFixed(1).padStart(7)}  ${(x[0]+" / "+x[1]).slice(0,44).padEnd(44)} -> ${m}${isMatched(x)?"":"   [default, check mapping]"}\n`});
+if(q.c){t+=`\nCriterion: ${q.c[0]} (indicative default, confirm against project brief)\n`;if(q.extra>0)t+=`To reach the upper limit add about ${q.extra.toFixed(1)} m² Sabins at mid frequencies (about ${(q.extra/.9).toFixed(1)} m² of an alpha 0.9 absorber, less the area it replaces).\n`}
+t+=`STI at ${o.d} m (Q=2, diffuse-field screening): ${q.sti.toFixed(2)} ${rate(q.sti)}. Critical distance ${q.cd.toFixed(1)} m.`;$("dt").textContent=t;chart(r,q)}
+const userMap={};
+const curMap=x=>userMap[x[1].toLowerCase()]||x[3],isMatched=x=>userMap[x[1].toLowerCase()]?1:x[4];
+function chart(r,q){const W=520,H=250,l=40,b=30,t=14,w=W-l-12,h=H-t-b,mx=Math.max(1.2,...q.sel,q.c?q.c[2]*1.3:0)*1.1;
+const x=i=>l+w*(i+.5)/6,y=v=>t+h*(1-v/mx);let s="";
+for(let g=0;g<=4;g++){const v=mx*g/4;s+=`<line x1="${l}" x2="${W-12}" y1="${y(v)}" y2="${y(v)}" stroke="#e5e5e5"/><text x="${l-5}" y="${y(v)+4}" text-anchor="end">${v.toFixed(1)}</text>`}
+if(q.c){const lo=q.c[1]||0,hi=q.c[2]||mx;s+=`<rect x="${l}" width="${w}" y="${y(hi)}" height="${Math.max(2,y(lo)-y(hi))}" fill="#2e9e5b" opacity=".18"/><text x="${W-14}" y="${y(hi)-3}" text-anchor="end" fill="#2e7d4b">target ${q.c[0]}</text>`}
+q.sel.forEach((v,i)=>{s+=`<rect x="${x(i)-18}" y="${y(v)}" width="36" height="${y(0)-y(v)}" fill="#1f6f8b"/><text x="${x(i)}" y="${y(v)-3}" text-anchor="middle">${v.toFixed(2)}</text><text x="${x(i)}" y="${H-12}" text-anchor="middle">${B[i]}</text>`});
+s+=`<text x="${W/2}" y="${H-1}" text-anchor="middle">Octave band, Hz   (RT in s, ${opts().eyr?"Eyring":"Sabine"})</text>`;$("chart").innerHTML=s}
+function mapRender(){const g={};R.forEach(r=>r.s.forEach(x=>{const k=x[1];g[k]=g[k]||{a:0,x}; g[k].a+=x[2]}));
+$("map").innerHTML=Object.entries(g).sort((a,b)=>b[1].a-a[1].a).map(([k,v])=>`<tr><td>${k}</td><td class="n">${v.a.toFixed(1)}</td><td><select onchange="setMap('${k.replace(/'/g,"")}',this.value)">${Object.entries(M).map(([id,m])=>`<option value="${id}" ${id===curMap(v.x)?"selected":""}>${m[0]}</option>`).join("")}</select> ${isMatched(v.x)?"":'<span class="chip" style="background:#ffe9b5">default, check</span>'}</td></tr>`).join("")}
+function setMap(k,id){userMap[k.toLowerCase()]=id;R.forEach(r=>r.s.forEach(x=>{if(x[1].toLowerCase()===k.toLowerCase())x[3]=id}));render();toast("Mapping saved for \""+k+"\" (stored in material_map.csv in the real add-in).")}
+function tab(n){$("p1").style.display=n===1?"":"none";$("p2").style.display=n===2?"":"none";$("t1").className="tab"+(n===1?" on":"");$("t2").className="tab"+(n===2?" on":"")}
+function toast(m){$("st").textContent=m}
+function exportCsv(){const o=opts();let c="Number,Name,Level,Room type,Volume m3,RT mid Sabine,RT mid Eyring,Status,STI\n"+R.map(r=>[r.no,r.name,r.lvl,r.c||(C[r.type]||[""])[0],r.vol,r.res.ms.toFixed(2),r.res.me.toFixed(2),r.res.status,r.res.sti.toFixed(2)].join(",")).join("\n");
+try{navigator.clipboard.writeText(c).then(()=>toast("Summary CSV copied to clipboard."),()=>toast("Clipboard blocked here. The real add-in saves a CSV file."))}catch(e){toast("Clipboard blocked here. The real add-in saves a CSV file.")}}
+["formula","air","furn","dist"].forEach(i=>$(i).addEventListener("input",render));
+render();
+</script></body></html>

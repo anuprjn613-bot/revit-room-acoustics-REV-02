@@ -1,0 +1,157 @@
+using System;
+using System.IO;
+using RoomAcoustics.Core;
+
+// Dependency-free test runner so it works with `dotnet run` or a plain mcs/csc build.
+static class Program
+{
+    static int pass, fail;
+
+    static void Check(bool ok, string name)
+    {
+        if (ok) pass++; else { fail++; Console.WriteLine("FAIL: " + name); }
+    }
+
+    static void Near(double actual, double expected, double tol, string name)
+    {
+        Check(Math.Abs(actual - expected) <= tol, name + " (got " + actual.ToString("0.0000") + ", expected " + expected.ToString("0.0000") + ")");
+    }
+
+    static RoomInput Shoebox(double l, double w, double h, string floor, string wall, string ceil)
+    {
+        var r = new RoomInput { Name = "Box", Number = "1", Volume = l * w * h, FloorArea = l * w };
+        r.Surfaces.Add(new Surface { Label = "Floor", MaterialId = floor, Area = l * w });
+        r.Surfaces.Add(new Surface { Label = "Ceiling", MaterialId = ceil, Area = l * w });
+        r.Surfaces.Add(new Surface { Label = "Walls", MaterialId = wall, Area = 2 * (l + w) * h });
+        return r;
+    }
+
+    static int Main()
+    {
+        var lib = MaterialLibrary.Default();
+        var crit = CriteriaSet.Default();
+
+        // --- Hand-calculated reference: 10 x 8 x 3 m room, uniform alpha 0.2, no air
+        lib.Items.Add(new AcousticMaterial("flat20", "Flat 0.2", "Test", new[] { .2, .2, .2, .2, .2, .2 }, ""));
+        var box = Shoebox(10, 8, 3, "flat20", "flat20", "flat20");
+        var opt = new CalcOptions { IncludeAir = false };
+        var res = Calculator.Analyse(box, lib, crit, opt);
+        Near(box.Volume, 240, 1e-9, "volume");
+        Near(res.TotalArea, 268, 1e-9, "envelope area");
+        Near(res.Sabine[2], 0.161 * 240 / (268 * 0.2), 1e-9, "Sabine 500 Hz equals hand calc 0.721 s");
+        Near(res.Sabine[2], 0.7209, 1e-3, "Sabine value 0.721");
+        Near(res.Eyring[2], 0.161 * 240 / (-268 * Math.Log(0.8)), 1e-9, "Eyring 500 Hz equals hand calc");
+        Near(res.Eyring[2], 0.646, 2e-3, "Eyring value 0.646");
+        Check(res.Eyring[2] < res.Sabine[2], "Eyring shorter than Sabine for alpha 0.2");
+
+        // --- Air absorption lengthens absorption and shortens RT, mostly at 4 kHz
+        var withAir = Calculator.Analyse(box, lib, crit, new CalcOptions { IncludeAir = true });
+        Check(withAir.Sabine[5] < res.Sabine[5], "air absorption shortens RT at 4 kHz");
+        Near(withAir.Sabine[0], res.Sabine[0], 0.01, "air absorption negligible at 125 Hz");
+        double m4k = 32.8 / (1000 * 4.3429448);
+        Near(withAir.Sabine[5], 0.161 * 240 / (268 * 0.2 + 4 * m4k * 240), 1e-6, "4 kHz Sabine with 4mV term");
+
+        // --- Sabine and Eyring converge at low absorption
+        lib.Items.Add(new AcousticMaterial("flat02", "Flat 0.02", "Test", new[] { .02, .02, .02, .02, .02, .02 }, ""));
+        var live = Calculator.Analyse(Shoebox(10, 8, 3, "flat02", "flat02", "flat02"), lib, crit, opt);
+        Near(live.Sabine[2] / live.Eyring[2], 1.0, 0.015, "Sabine ~ Eyring at alpha 0.02");
+
+        // --- Added absorption (furnishings) shortens RT
+        var fur = Calculator.Analyse(box, lib, crit, new CalcOptions { IncludeAir = false, FurnishingsFraction = 0.5 });
+        Check(fur.Sabine[2] < res.Sabine[2], "furnishings allowance reduces RT");
+        Near(fur.AbsorptionSabins[2] - res.AbsorptionSabins[2], 80 * 0.5 * 0.30, 1e-9, "furnishings sabins = 0.5 x floor x alpha");
+
+        // --- Criteria and status
+        box.RoomTypeKey = "guestroom";
+        var r1 = Calculator.Analyse(box, lib, crit, opt);
+        Check(r1.Status == "Too live", "RT 0.72 s in guest room (max 0.6) is Too live");
+        // extra absorption needed: A_req = 0.161 V / 0.6 - A
+        Near(r1.AdditionalSabinsToMax, 0.161 * 240 / 0.6 - 268 * 0.2, 1e-6, "additional sabins to reach target");
+        // Apply exactly that absorption as added area of alpha=1 material and confirm RT = target
+        lib.Items.Add(new AcousticMaterial("full", "Full", "Test", new[] { 1.0, 1, 1, 1, 1, 1 }, ""));
+        var fixedBox = Shoebox(10, 8, 3, "flat20", "flat20", "flat20");
+        fixedBox.RoomTypeKey = "guestroom";
+        fixedBox.Surfaces.Add(new Surface { Label = "Treatment", MaterialId = "full", Area = r1.AdditionalSabinsToMax, IsAdded = true });
+        var r2 = Calculator.Analyse(fixedBox, lib, crit, opt);
+        Near(r2.Sabine[2], 0.6, 1e-6, "adding the recommended absorption hits the target exactly");
+        Check(r2.Status == "Pass", "status passes after treatment");
+
+        var dead = Shoebox(10, 8, 3, "full", "full", "full"); dead.RoomTypeKey = "guestroom";
+        Check(Calculator.Analyse(dead, lib, crit, opt).Status == "Too dead", "anechoic room flagged Too dead");
+
+        var untyped = Shoebox(10, 8, 3, "flat20", "flat20", "flat20");
+        Check(Calculator.Analyse(untyped, lib, crit, opt).Status == "No criterion", "no criterion when no room type");
+
+        // --- Mid-frequency definition is mean of 500 and 1 kHz
+        var mixed = Shoebox(10, 8, 3, "carpet_heavy", "gypsum_wall", "ceil_mineral");
+        var rm = Calculator.Analyse(mixed, lib, crit, opt);
+        Near(rm.MidSabine, 0.5 * (rm.Sabine[2] + rm.Sabine[3]), 1e-12, "mid = mean(500,1k)");
+        Check(rm.Sabine[0] > rm.Sabine[3], "gypsum wall makes 125 Hz longer than 1 kHz");
+
+        // --- Matching of Revit names
+        bool matched;
+        var l2 = MaterialLibrary.Default();
+        Check(l2.Match("Carpet Tile - Grey", "x", out matched) == "carpet_thin" && matched, "match carpet tile (longest keyword)");
+        Check(l2.Match("Gypsum Wall Board", "x", out matched) == "gypsum_wall" && matched, "match gypsum wall board");
+        Check(l2.Match("Acoustic Ceiling Tile 600x600", "x", out matched) == "ceil_mineral" && matched, "match acoustic ceiling tile");
+        Check(l2.Match("Zebra Unobtainium", "fallback", out matched) == "fallback" && !matched, "unknown name falls back and is flagged");
+        l2.UserMap["zebra unobtainium"] = "metal";
+        Check(l2.Match("Zebra Unobtainium", "fallback", out matched) == "metal" && matched, "user map wins");
+
+        // --- Resolve surfaces from source names
+        var rin = new RoomInput { Volume = 50 };
+        rin.Surfaces.Add(new Surface { SourceName = "Carpet Tile", FallbackId = "floor_hard", Area = 10 });
+        rin.Surfaces.Add(new Surface { SourceName = "Mystery", FallbackId = "floor_hard", Area = 10 });
+        l2.Resolve(rin);
+        Check(rin.Surfaces[0].MaterialId == "carpet_thin" && rin.Surfaces[0].Matched, "resolve matched name");
+        Check(rin.Surfaces[1].MaterialId == "floor_hard" && !rin.Surfaces[1].Matched, "resolve fallback flagged unmatched");
+
+        // --- Room type guessing
+        Check(crit.Guess("GUEST ROOM 1204") == "guestroom", "guess guest room");
+        Check(crit.Guess("Open Plan Office") == "office_open", "guess open plan (longest keyword)");
+        Check(crit.Guess("Plant Room") == "", "unknown name gives empty");
+
+        // --- CSV round trips
+        string dir = Path.Combine(Path.GetTempPath(), "ra_test_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        var lp = Path.Combine(dir, "m.csv"); lib.SaveCsv(lp);
+        var lib2 = MaterialLibrary.LoadCsv(lp);
+        Check(lib2.Items.Count == lib.Items.Count, "library round trip count");
+        Near(lib2.Find("carpet_heavy").Alpha[3], 0.69, 1e-9, "library round trip alpha");
+        var cp = Path.Combine(dir, "c.csv"); crit.SaveCsv(cp);
+        var crit2 = CriteriaSet.LoadCsv(cp);
+        Check(crit2.Items.Count == crit.Items.Count && crit2.Find("guestroom").MaxRt == 0.6, "criteria round trip");
+        var mp = Path.Combine(dir, "map.csv"); l2.SaveMap(mp);
+        var l3 = MaterialLibrary.Default(); l3.LoadMap(mp);
+        Check(l3.UserMap["zebra unobtainium"] == "metal", "mapping round trip");
+        string csv = Report.SummaryCsv(new[] { r1 }, Formula.Sabine);
+        Check(csv.Split('\n').Length >= 2 && csv.Contains("Too live"), "summary csv has status");
+        Check(Report.BreakdownCsv(new[] { r1 }).Contains("Flat 0.2"), "breakdown csv lists material");
+        Directory.Delete(dir, true);
+
+        // --- STI behaviour
+        var nearBox = Shoebox(10, 8, 3, "flat20", "flat20", "flat20");
+        var o1 = new CalcOptions { IncludeAir = true, SourceReceiverDistance = 2 };
+        var o2 = new CalcOptions { IncludeAir = true, SourceReceiverDistance = 12 };
+        double stiNear = Calculator.Analyse(nearBox, lib, crit, o1).Sti;
+        double stiFar = Calculator.Analyse(nearBox, lib, crit, o2).Sti;
+        Check(stiNear > stiFar, "STI falls with distance");
+        var deadSti = Calculator.Analyse(Shoebox(10, 8, 3, "full", "full", "full"), lib, crit, o2).Sti;
+        Check(deadSti > 0.90, "very dead room STI > 0.90 (got " + deadSti.ToString("0.00") + ")");
+        var echoey = Calculator.Analyse(Shoebox(40, 30, 15, "concrete", "concrete", "concrete"), lib, crit, o2).Sti;
+        Check(echoey < 0.45, "large reverberant hall STI < 0.45 at 12 m (got " + echoey.ToString("0.00") + ")");
+        var noisy = Calculator.Analyse(nearBox, lib, crit, new CalcOptions { SourceReceiverDistance = 2, SnrDb = new double[] { 0, 0, 0, 0, 0, 0, 0 } }).Sti;
+        Check(noisy < stiNear, "background noise reduces STI");
+        Near(Sti.Compute(new double[7], new double[] { 1, 1, 1, 1, 1, 1, 1 }, 1, 2, null), 1.0, 1e-6, "STI of zero-RT system = 1.0");
+        Check(Sti.Rating(0.8) == "Excellent" && Sti.Rating(0.5) == "Fair" && Sti.Rating(0.2) == "Bad", "STI rating bands");
+
+        // --- Warnings
+        var tiny = Shoebox(2, 2, 2.4, "flat20", "flat20", "flat20");
+        Check(Calculator.Analyse(tiny, lib, crit, opt).Warnings.Count > 0, "small room warning");
+        var empty = new RoomInput { Volume = 50 };
+        Check(Calculator.Analyse(empty, lib, crit, opt).Warnings.Count > 0, "empty room warning, no crash");
+
+        Console.WriteLine(pass + " passed, " + fail + " failed");
+        return fail == 0 ? 0 : 1;
+    }
+}

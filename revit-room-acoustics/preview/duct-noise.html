@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Duct-borne noise worked calculation: AHU to meeting room</title>
+<meta name="claude:search" content="Worked example of a duct-borne fan noise calculation from an air handling unit through ducts, bends, a branch split, an optional silencer and an end reflection into a meeting room, giving octave-band sound pressure level, NR rating and dB(A) against a target. Change duct lining, silencer, number of branches and room ceiling finish to see the result update. Dummy data, indicative attenuation values.">
+<style>
+body{margin:0;background:#eef0f2;font:14px/1.5 "Segoe UI",system-ui,sans-serif;color:#1d1d1d;padding:16px}
+.w{max-width:1150px;margin:0 auto}h1{font-size:19px;margin:0 0 2px}h2{font-size:15px;margin:0 0 8px}
+.sub{color:#555;margin-bottom:12px;font-size:13px}
+.card{background:#fff;border:1px solid #d3d6d9;border-radius:6px;padding:12px 14px;margin-bottom:12px}
+.ctl{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center}.ctl label{display:flex;gap:6px;align-items:center}
+select,input{font:inherit;padding:2px 4px}
+.sc{overflow-x:auto}table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
+th,td{padding:4px 8px;border-bottom:1px solid #e6e6e6;text-align:right;white-space:nowrap}th:first-child,td:first-child,.l{text-align:left}
+th{background:#f0f2f3}tfoot td,tr.tot td{font-weight:600;background:#fafafa}
+.big{font-size:26px;font-weight:700}.pass{color:#1b7a43}.bad{color:#b3261e}
+.src{font-size:12px;color:#666;margin-top:6px}.k{display:flex;gap:28px;flex-wrap:wrap;align-items:baseline}
+.neg{color:#9a4b00}
+</style></head><body><div class="w">
+<h1>Duct-borne fan noise: AHU-01 to Meeting Room 2</h1>
+<div class="sub">Dummy run, octave-band method in the style of CIBSE Guide B5 / ASHRAE Applications (duct attenuation, bends, branch split, end reflection, room effect). Attenuation values are typical published-range figures for screening: replace them with manufacturer data for the real equipment. Fan noise only: regenerated (flow) noise at bends, dampers and diffusers is not included.</div>
+
+<div class="card"><h2>1. Choices (these are what you would pick in the add-in per duct run)</h2>
+<div class="ctl">
+<label>Duct lining <select id="lin"><option value="0">None (bare sheet metal)</option><option value="1" selected>25 mm acoustic lining, main duct only</option></select></label>
+<label>Silencer after AHU <select id="sil"><option value="0" selected>None</option><option value="1">900 mm splitter silencer</option><option value="2">1500 mm splitter silencer</option></select></label>
+<label>Diffusers served by the main duct <select id="nb"><option>1</option><option>2</option><option selected>4</option><option>6</option><option>8</option></select></label>
+<label>Meeting room ceiling <select id="ceil"><option value="g">Gypsum board</option><option value="m">Mineral fibre tile</option></select></label>
+<label>Target NR <select id="tnr"><option>25</option><option selected>30</option><option>35</option><option>40</option></select></label>
+</div></div>
+
+<div class="card"><h2>2. Path from fan to room (sound power level Lw per octave band, dB re 1 pW)</h2>
+<div class="sc"><table id="path"></table></div>
+<div class="src">Read from Revit (planned): duct segment sizes and lengths, bends, tees, silencers and terminals from the MEP model, and the fan Lw from the AHU's data. In this preview they are fixed example values.</div></div>
+
+<div class="card"><h2>3. Room effect: from Lw at the diffuser to Lp in the room</h2>
+<div class="eq" id="eq" style="font:13px Consolas,monospace;background:#f6f7f8;padding:8px 10px;border-radius:4px;white-space:pre-wrap"></div>
+<div class="sc" style="margin-top:8px"><table id="room"></table></div></div>
+
+<div class="card"><h2>4. Result</h2>
+<div class="k"><div>Noise rating: <span class="big" id="nr"></span></div><div>dB(A): <span class="big" id="dba"></span></div><div>Target NR <span id="tgt"></span>: <span class="big" id="st"></span></div></div>
+<svg id="chart" viewBox="0 0 640 300" width="100%" style="margin-top:8px"></svg>
+<div id="note" style="margin-top:6px"></div></div>
+</div>
+<script>
+const F=[63,125,250,500,1000,2000,4000,8000];
+const fan=[98,96,94,91,88,84,80,76];
+// unlined rectangular dB/m by size class
+const bare={L:[.2,.2,.15,.1,.1,.1,.1,.1],M:[.4,.4,.3,.2,.2,.2,.2,.2],S:[.5,.5,.4,.3,.3,.3,.3,.3]};
+const lined={L:[.6,1.3,3.6,7.5,10,9,6.5,4.5],M:[.7,1.8,4.5,9.8,12.5,11,8,5.5],S:[.9,2.4,6,12,14,12,9,6]};
+const bend=[0,0,1,5,8,4,3,3];
+const sil=[[0,0,0,0,0,0,0,0],[5,9,17,28,36,36,28,20],[7,14,26,40,50,50,40,28]];
+const endR={150:[18,12,7,3,1,0,0,0],300:[12,7,3,1,0,0,0,0],600:[7,3,1,0,0,0,0,0]};
+const alpha={floor:[.02,.06,.14,.37,.60,.65],g:[.20,.15,.10,.08,.07,.07],m:[.50,.55,.65,.75,.80,.80],wall:[.29,.10,.05,.04,.07,.09],glass:[.35,.25,.18,.12,.07,.04],door:[.15,.11,.10,.07,.06,.07]};
+const aw=[-26.2,-16.1,-8.6,-3.2,0,1.2,1,-1.1];
+const nrab=[[35.5,.790],[22,.870],[12,.930],[4.8,.974],[0,1],[-3.5,1.015],[-6.1,1.025],[-8,1.03]];
+const nrL=(nr,b)=>nrab[b][0]+nrab[b][1]*nr;
+const $=i=>document.getElementById(i),f=(x,n=1)=>x.toFixed(n);
+function run(){
+ const lin=+$("lin").value,sl=+$("sil").value,n=+$("nb").value,ceil=$("ceil").value,tnr=+$("tnr").value;
+ const bb=lin?lined:bare;
+ // elements: [label, detail, array of loss per band]
+ const el=[];
+ el.push(["AHU-01 supply fan","Lw at fan outlet",null]);
+ el.push(["Silencer",["none","900 mm splitter","1500 mm splitter"][sl],sil[sl]]);
+ el.push(["Main duct 800×500","12 m, "+(lin?"lined 25 mm":"bare"),bare.L.map((_,b)=>12*bb.L[b])]);
+ el.push(["Bend 1","rectangular, no vanes",bend]);
+ el.push(["Branch split","1 of "+n+" diffusers: 10·log(1/"+n+")",F.map(()=>10*Math.log10(n))]);
+ el.push(["Branch duct 400×300","8 m, bare",bare.M.map(x=>8*x)]);
+ el.push(["Bend 2","rectangular, no vanes",bend]);
+ el.push(["Final duct 250×250","3 m, bare",bare.S.map(x=>3*x)]);
+ // end reflection for ~250 mm equivalent diameter: interpolate between 150 and 300
+ const er=endR[150].map((a,b)=>a+(endR[300][b]-a)*((250-150)/150));
+ el.push(["End reflection","opening into room, ~250 mm",er]);
+ let L=[...fan],h="<thead><tr><th>Element</th><th class='l'>Detail</th>"+F.map(x=>`<th>${x}</th>`).join("")+"</tr></thead><tbody>";
+ el.forEach((e,i)=>{
+  if(!e[2]){h+=`<tr><td>${e[0]}</td><td class="l">${e[1]}</td>${L.map(x=>`<td>${f(x)}</td>`).join("")}</tr>`;return}
+  h+=`<tr><td>${e[0]}</td><td class="l">${e[1]}<br><span class="neg">attenuation</span></td>${e[2].map(x=>`<td class="neg">−${f(x)}</td>`).join("")}</tr>`;
+  L=L.map((x,b)=>x-e[2][b]);
+  h+=`<tr><td></td><td class="l">level after</td>${L.map(x=>`<td>${f(x)}</td>`).join("")}</tr>`;});
+ h+=`</tbody><tfoot><tr><td>Lw into room</td><td></td>${L.map(x=>`<td>${f(x)}</td>`).join("")}</tr></tfoot>`;
+ $("path").innerHTML=h;
+ // room: 96 m3, surfaces 125..4k alpha; 63 uses 125 value; 8k uses 4k
+ const surf=[[32,alpha.floor],[32,alpha[ceil]],[49.9,alpha.wall],[20,alpha.glass],[2.1,alpha.door]];
+ const S=136,A=F.map((_,b)=>{const k=Math.min(Math.max(b-1,0),5);return surf.reduce((a,s)=>a+s[0]*s[1][k],0)});
+ const r=2.5,Q=2;
+ const Lp=L.map((x,b)=>{const ab=Math.min(A[b]/S,.95),R=A[b]/(1-ab);return x+10*Math.log10(Q/(4*Math.PI*r*r)+4/R)});
+ let hr=`<thead><tr><th></th>${F.map(x=>`<th>${x}</th>`).join("")}</tr></thead><tbody><tr><td>Room absorption A m² Sabins</td>${A.map(x=>`<td>${f(x)}</td>`).join("")}</tr><tr><td>Direct term Q/(4πr²)</td>${F.map(()=>`<td>${f(Q/(4*Math.PI*r*r),3)}</td>`).join("")}</tr><tr><td>Reverberant term 4/R</td>${A.map(x=>{const ab=Math.min(x/S,.95);return `<td>${f(4/(x/(1-ab)),3)}</td>`}).join("")}</tr><tr class="tot"><td>Lp at listener, dB</td>${Lp.map(x=>`<td>${f(x)}</td>`).join("")}</tr></tbody>`;
+ $("room").innerHTML=hr;
+ const i=3;
+ $("eq").textContent=`Lp = Lw + 10·log10( Q/(4πr²) + 4/R ),  Q = 2 (ceiling diffuser), r = ${r} m, R = A/(1 − ᾱ), room 96 m³, envelope 136 m²\nAt 500 Hz: A = ${f(A[i])} m², R = ${f(A[i]/(1-Math.min(A[i]/S,.95)))} m², Lp = ${f(L[i])} + 10·log10(${f(Q/(4*Math.PI*r*r),3)} + ${f(4/(A[i]/(1-Math.min(A[i]/S,.95))),3)}) = ${f(Lp[i])} dB\n63 Hz uses the 125 Hz absorption, 8 kHz uses the 4 kHz value (library stops at 4 kHz).`;
+ const nr=Math.max(...Lp.map((x,b)=>(x-nrab[b][0])/nrab[b][1])),dba=10*Math.log10(Lp.reduce((a,x,b)=>a+Math.pow(10,(x+aw[b])/10),0));
+ const nrR=Math.ceil(nr);$("nr").textContent="NR "+nrR;$("dba").textContent=f(dba,0);$("tgt").textContent=tnr;
+ const ok=nrR<=tnr;$("st").textContent=ok?"Pass":"Exceeds";$("st").className="big "+(ok?"pass":"bad");
+ const ctrl=Lp.map((x,b)=>(x-nrab[b][0])/nrab[b][1]);const cb=ctrl.indexOf(Math.max(...ctrl));
+ $("note").innerHTML=ok?`Controlling band: ${F[cb]} Hz. Within the target.`:`Controlling band: ${F[cb]} Hz, ${f(Lp[cb]-nrL(tnr,cb))} dB above the NR ${tnr} curve. Try the 1500 mm silencer or lined duct.`;
+ // chart
+ const W=640,H=300,l=44,bm=30,t=12,w=W-l-14,hh=H-t-bm,y0=20,y1=100,x=i=>l+w*(i+.5)/8,y=v=>t+hh*(1-(v-y0)/(y1-y0));let s="";
+ for(let g=y0;g<=y1;g+=20)s+=`<line x1="${l}" x2="${W-14}" y1="${y(g)}" y2="${y(g)}" stroke="#e5e5e5"/><text x="${l-5}" y="${y(g)+4}" text-anchor="end" font-size="11">${g}</text>`;
+ F.forEach((q,b)=>s+=`<text x="${x(b)}" y="${H-12}" text-anchor="middle" font-size="11">${q}</text>`);
+ [15,25,35,45].forEach(c=>{const pts=F.map((_,b)=>`${x(b)},${y(nrL(c,b))}`).join(" ");s+=`<polyline points="${pts}" fill="none" stroke="${c===tnr?"#b3261e":"#bbb"}" stroke-width="${c===tnr?2:1}" stroke-dasharray="${c===tnr?"":"4 3"}"/><text x="${W-12}" y="${y(nrL(c,7))-3}" text-anchor="end" font-size="10" fill="${c===tnr?"#b3261e":"#888"}">NR ${c}</text>`});
+ if(![15,25,35,45].includes(tnr)){const pts=F.map((_,b)=>`${x(b)},${y(nrL(tnr,b))}`).join(" ");s+=`<polyline points="${pts}" fill="none" stroke="#b3261e" stroke-width="2"/><text x="${W-12}" y="${y(nrL(tnr,7))-3}" text-anchor="end" font-size="10" fill="#b3261e">NR ${tnr}</text>`}
+ s+=`<polyline points="${Lp.map((v,b)=>`${x(b)},${y(v)}`).join(" ")}" fill="none" stroke="#1f6f8b" stroke-width="3"/>`+Lp.map((v,b)=>`<circle cx="${x(b)}" cy="${y(v)}" r="3.5" fill="#1f6f8b"/>`).join("");
+ s+=`<text x="${W/2}" y="${H-1}" text-anchor="middle" font-size="11">Octave band, Hz   (blue = predicted Lp, red = target NR curve)</text>`;
+ $("chart").innerHTML=s;
+}
+["lin","sil","nb","ceil","tnr"].forEach(i=>$(i).addEventListener("input",run));run();
+</script></body></html>

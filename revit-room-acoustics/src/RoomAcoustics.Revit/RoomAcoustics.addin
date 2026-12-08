@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<RevitAddIns>
+  <AddIn Type="Application">
+    <Name>Room Acoustics</Name>
+    <Assembly>__ASSEMBLY__</Assembly>
+    <AddInId>6f1c2a7e-3b84-4d59-9a0e-5c2d8e41b7a3</AddInId>
+    <FullClassName>RoomAcoustics.Revit.App</FullClassName>
+    <VendorId>RMAC</VendorId>
+    <VendorDescription>Room acoustics add-in</VendorDescription>
+  </AddIn>
+</RevitAddIns>

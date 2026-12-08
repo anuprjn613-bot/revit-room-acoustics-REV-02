@@ -1,0 +1,55 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Build:  dotnet build -c Release -p:RevitVersion=2024
+    Revit 2024 and earlier use .NET Framework 4.8. Revit 2025 and later use .NET 8.
+    Set RevitApiDir if Revit is not installed in the default location.
+    NOT compiled in the authoring environment (no Revit API assemblies available there).
+  -->
+  <PropertyGroup>
+    <RevitVersion Condition="'$(RevitVersion)'==''">2024</RevitVersion>
+    <TargetFramework Condition="'$(RevitVersion)' &lt; 2025">net48</TargetFramework>
+    <TargetFramework Condition="'$(RevitVersion)' &gt;= 2025">net8.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <LangVersion>10.0</LangVersion>
+    <Nullable>disable</Nullable>
+    <RootNamespace>RoomAcoustics.Revit</RootNamespace>
+    <AssemblyName>RoomAcoustics.Revit</AssemblyName>
+    <RevitApiDir Condition="'$(RevitApiDir)'==''">C:\Program Files\Autodesk\Revit $(RevitVersion)</RevitApiDir>
+    <DeployAddin Condition="'$(DeployAddin)'==''">true</DeployAddin>
+    <EnableDefaultCompileItems>true</EnableDefaultCompileItems>
+  </PropertyGroup>
+
+  <!-- Local build: reference the installed Revit. CI build: -p:UseNuGetRevitApi=true pulls the API from NuGet. -->
+  <ItemGroup Condition="'$(UseNuGetRevitApi)'!='true'">
+    <Reference Include="RevitAPI">
+      <HintPath>$(RevitApiDir)\RevitAPI.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="RevitAPIUI">
+      <HintPath>$(RevitApiDir)\RevitAPIUI.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+  <ItemGroup Condition="'$(UseNuGetRevitApi)'=='true'">
+    <PackageReference Include="Nice3point.Revit.Api.RevitAPI" Version="$(RevitVersion).*" PrivateAssets="all" />
+    <PackageReference Include="Nice3point.Revit.Api.RevitAPIUI" Version="$(RevitVersion).*" PrivateAssets="all" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\RoomAcoustics.Core\RoomAcoustics.Core.csproj" />
+    <None Include="RoomAcoustics.addin" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <!-- Copies the add-in to the per-user Revit add-ins folder after each build. -->
+  <Target Name="DeployToRevit" AfterTargets="Build" Condition="'$(DeployAddin)'=='true' And '$(OS)'=='Windows_NT'">
+    <PropertyGroup>
+      <AddinDir>$(AppData)\Autodesk\Revit\Addins\$(RevitVersion)</AddinDir>
+      <PluginDir>$(AddinDir)\RoomAcoustics</PluginDir>
+    </PropertyGroup>
+    <ItemGroup>
+      <BuiltFiles Include="$(OutDir)*.dll;$(OutDir)*.pdb" />
+    </ItemGroup>
+    <MakeDir Directories="$(PluginDir)" />
+    <Copy SourceFiles="@(BuiltFiles)" DestinationFolder="$(PluginDir)" />
+    <WriteLinesToFile File="$(AddinDir)\RoomAcoustics.addin" Overwrite="true" Lines="$([System.IO.File]::ReadAllText('$(MSBuildProjectDirectory)\RoomAcoustics.addin').Replace('__ASSEMBLY__','$(PluginDir)\RoomAcoustics.Revit.dll'))" />
+  </Target>
+</Project>

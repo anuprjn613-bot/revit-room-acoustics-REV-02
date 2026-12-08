@@ -1,0 +1,341 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Room acoustics simulation: Revit room acoustics</title>
+<meta name="claude:search" content="Interactive room acoustics simulation for a meeting room: 3D and plan view with animated sound rays, movable source and receiver, finish selection per surface, ray tracing with energy decay curve, simulated RT60 per octave band compared with Sabine and Eyring and the target. Simplified shoebox model on dummy data.">
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#eef0f2;font:14px/1.5 "Segoe UI",system-ui,sans-serif;color:#1d1d1d;padding:16px}
+.w{max-width:1280px;margin:0 auto}h1{font-size:19px;margin:0 0 2px}h2{font-size:15px;margin:0 0 8px}h3{font-size:13px;margin:10px 0 4px;color:#444}
+.sub{color:#555;margin-bottom:10px;font-size:13px}
+.warn{background:#fff6dd;border:1px solid #ecd48a;border-radius:6px;padding:8px 12px;font-size:12.5px;margin-bottom:12px}
+.card{background:#fff;border:1px solid #d3d6d9;border-radius:6px;padding:12px 14px;margin-bottom:12px}
+.grid{display:grid;grid-template-columns:300px 1fr;gap:12px;align-items:start}
+@media(max-width:900px){.grid{grid-template-columns:1fr}}
+.views{display:grid;grid-template-columns:3fr 2fr;gap:12px}
+@media(max-width:900px){.views{grid-template-columns:1fr}}
+canvas{width:100%;display:block;background:#fafbfc;border:1px solid #e1e4e6;border-radius:4px;touch-action:none}
+label{display:block;font-size:12px;color:#555;margin-top:7px}
+select,input[type=number]{font:inherit;width:100%;padding:3px 4px;border:1px solid #c9ccd0;border-radius:3px;background:#fff}
+input[type=range]{width:100%;margin:0}
+.r2{display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px}
+.sl{display:flex;justify-content:space-between;font-size:12px;color:#555}.sl b{color:#1d1d1d;font-weight:600}
+button{font:inherit;font-size:12.5px;padding:4px 10px;border:1px solid #b8bcc1;background:#f4f5f6;border-radius:4px;cursor:pointer}
+button:hover{background:#e9ebed}button.on{background:#dfe9f7;border-color:#7d9bcf}
+.bar{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0}
+.row{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;margin-bottom:10px}
+.kv{background:#f6f7f8;border-radius:4px;padding:6px 10px}.kv b{display:block;font-size:19px}.kv span{font-size:12px;color:#666}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}th,td{padding:4px 8px;border-bottom:1px solid #e6e6e6;text-align:right;white-space:nowrap}
+th:first-child,td:first-child{text-align:left}th{background:#f0f2f3;font-weight:600}
+.sc{overflow-x:auto}.pass{color:#1b7a43}.bad{color:#b3261e}.mid{color:#a86400}
+.src{font-size:12px;color:#666}.leg{font-size:12px;color:#555;margin-top:4px}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;vertical-align:middle;margin:0 3px 0 8px}
+.charts{display:grid;grid-template-columns:1fr 1fr;gap:12px}@media(max-width:900px){.charts{grid-template-columns:1fr}}
+code{background:#f0f2f3;padding:1px 5px;border-radius:3px}
+</style></head><body><div class="w">
+<h1>Room acoustics simulation: Meeting Room 2, Level 1</h1>
+<div class="sub">A visual ray-tracing simulation that sits beside the add-in's RT60 calculation. Change finishes, move the source and the receiver, and watch the sound decay.</div>
+<div class="warn"><b>Simplified simulation on dummy data, not Revit output.</b> The room is treated as a rectangular box, the source and receiver are omnidirectional, there is no furniture, and reflections are a mix of mirror and diffuse. Absorption coefficients are the same indicative values as the add-in's material library. Use it to understand and compare options, not as a compliance calculation.</div>
+
+<div class="grid">
+<div>
+ <div class="card"><h2>Room</h2>
+  <div class="r2"><div><label>Length m</label><input type="number" id="L" value="8" min="2" max="30" step=".5"></div><div><label>Width m</label><input type="number" id="W" value="4" min="2" max="20" step=".5"></div><div><label>Height m</label><input type="number" id="H" value="3" min="2" max="8" step=".1"></div></div>
+  <div class="bar"><button id="pAs">As modelled</button><button id="pTr">Treated</button></div>
+  <h3>Finishes</h3><div id="fin"></div>
+ </div>
+ <div class="card"><h2>Source and receiver</h2>
+  <div class="sl"><span>Source (speaker) x</span><b id="vsx"></b></div><input type="range" id="sx" min="0.2" max="7.8" step=".1">
+  <div class="sl"><span>Source y</span><b id="vsy"></b></div><input type="range" id="sy" min="0.2" max="3.8" step=".1">
+  <div class="sl"><span>Source height z</span><b id="vsz"></b></div><input type="range" id="sz" min="0.2" max="2.8" step=".1">
+  <div class="sl" style="margin-top:8px"><span>Receiver (listener) x</span><b id="vrx"></b></div><input type="range" id="rx" min="0.2" max="7.8" step=".1">
+  <div class="sl"><span>Receiver y</span><b id="vry"></b></div><input type="range" id="ry" min="0.2" max="3.8" step=".1">
+  <div class="sl"><span>Receiver height z</span><b id="vrz"></b></div><input type="range" id="rz" min="0.2" max="2.8" step=".1">
+  <div class="src">You can also drag the red and blue markers in the plan view.</div>
+ </div>
+ <div class="card"><h2>Simulation</h2>
+  <label>Rays</label><select id="nr"><option value="3000">3,000 (fast)</option><option value="8000" selected>8,000</option><option value="25000">25,000 (smooth)</option></select>
+  <div class="sl" style="margin-top:8px"><span>Diffuse (scattered) reflections</span><b id="vsc"></b></div><input type="range" id="sc" min="0" max="100" value="30">
+  <label>Octave band for animation and decay curve</label><select id="bd"></select>
+  <div class="sl" style="margin-top:8px"><span>Animation slow-down</span><b id="vsp"></b></div><input type="range" id="sp" min="1" max="60" value="25">
+  <div class="bar"><button id="play" class="on">Pause</button><button id="seed">New random seed</button></div>
+  <label>Target mid-frequency RT, s</label><div class="r2" style="grid-template-columns:1fr 1fr"><input type="number" id="tlo" value="0.4" step=".05" min="0.1"><input type="number" id="thi" value="0.7" step=".05" min="0.1"></div>
+ </div>
+</div>
+
+<div>
+ <div class="card"><h2>Room view</h2>
+  <div class="views"><div><canvas id="c3" height="380"></canvas><div class="leg">3D view: drag to rotate, scroll to zoom. Lines show the paths of sample rays; brightness shows the energy left in the selected band.<span class="dot" style="background:#d33"></span>source<span class="dot" style="background:#2563c9"></span>receiver</div></div>
+  <div><canvas id="cp" height="380"></canvas><div class="leg">Plan view (looking down). Drag the markers.</div></div></div>
+ </div>
+ <div class="card"><h2>Result at the receiver</h2>
+  <div class="row"><div class="kv"><span>Mid RT, simulated (T20)</span><b id="kSim"></b></div><div class="kv"><span>Mid RT, Sabine</span><b id="kSab"></b></div><div class="kv"><span>Mid RT, Eyring</span><b id="kEyr"></b></div><div class="kv"><span>Against target</span><b id="kSt"></b></div><div class="kv"><span>Source to receiver</span><b id="kD"></b></div></div>
+  <div class="charts"><div><h3>Energy decay curve (Schroeder), selected band</h3><canvas id="cd" height="260"></canvas><div class="leg">Blue: simulated decay. Grey: reflections arriving at the receiver (echogram). Dashed: straight decay lines predicted by Sabine and Eyring.</div></div>
+  <div><h3>Reverberation time per octave band</h3><canvas id="cb" height="260"></canvas><div class="leg">Shaded band is the target range, applied to the 500 Hz and 1 kHz bars.</div></div></div>
+  <div class="sc" style="margin-top:10px"><table id="tb"></table></div>
+  <div id="fix" style="margin-top:8px"></div>
+ </div>
+ <div class="card"><h2>How this could go inside the add-in</h2>
+  <div class="src" style="font-size:13px">A "Simulation" tab in the existing window could take the room already selected in the list, build the same box (or the Revit room solid for odd shapes), use the finishes the add-in already matched, and run this ray tracer in <code>RoomAcoustics.Core</code> (a new <code>RayTracer.cs</code>, no Revit dependency, so it can be unit tested like the rest). For non-rectangular rooms the tracer would intersect the room's face mesh instead of a box. Results such as simulated T20 and EDT could be written back as extra room parameters. This page is a browser prototype of that tab.</div>
+ </div>
+</div></div>
+
+<script>
+const B=[125,250,500,1000,2000,4000],AIR=[.4,1.0,1.9,3.7,9.7,32.8],C=343;
+const M={
+gypsum_wall:["Gypsum board on studs",[.29,.10,.05,.04,.07,.09],"#c9c3b5"],
+concrete:["Painted concrete / block",[.01,.01,.02,.02,.02,.03],"#a9adb2"],
+glass:["Glass, large pane",[.35,.25,.18,.12,.07,.04],"#8fc6e0"],
+door_timber:["Timber door",[.15,.11,.10,.07,.06,.07],"#b58b5a"],
+carpet_thin:["Carpet, thin, on concrete",[.02,.06,.14,.37,.60,.65],"#9a7b6a"],
+carpet_heavy:["Carpet, heavy, with underlay",[.08,.24,.57,.69,.71,.73],"#7d5c4d"],
+floor_hard:["Hard floor (vinyl, tile)",[.02,.02,.03,.03,.03,.02],"#cfd2d6"],
+ceil_gypsum:["Gypsum board ceiling",[.20,.15,.10,.08,.07,.07],"#e6e2d8"],
+ceil_mineral:["Mineral fibre tile (NRC ~0.7)",[.50,.55,.65,.75,.80,.80],"#f1ede0"],
+ceil_perf:["Perforated gypsum + mineral wool",[.35,.55,.70,.70,.60,.45],"#ddd8c8"],
+wall_absorber:["Fabric absorptive wall panel 50 mm",[.15,.50,.90,1,1,.95],"#6f9a7a"]};
+const opts={floor:["carpet_thin","carpet_heavy","floor_hard"],ceil:["ceil_gypsum","ceil_mineral","ceil_perf"],wall:["gypsum_wall","wall_absorber","glass","concrete"]};
+// surfaces: 0 floor,1 ceiling,2 x=0,3 x=L,4 y=0,5 y=W
+const surf=[{n:"Floor",k:"floor",m:"carpet_thin"},{n:"Ceiling",k:"ceil",m:"ceil_gypsum"},{n:"Wall at x = 0 (end)",k:"wall",m:"gypsum_wall"},{n:"Wall at x = L (end)",k:"wall",m:"gypsum_wall"},{n:"Wall at y = 0 (side)",k:"wall",m:"gypsum_wall"},{n:"Wall at y = W (glass partition)",k:"wall",m:"glass"}];
+const $=id=>document.getElementById(id);
+const f=(x,n=2)=>isFinite(x)?x.toFixed(n):"-";
+let dim={L:8,W:4,H:3},src={x:1,y:2,z:1.2},rec={x:6,y:1.5,z:1.2},band=2,seed=1,play=true;
+let sim=null,paths=[],tAnim=0;
+// ---------- UI ----------
+$("bd").innerHTML=B.map((b,i)=>`<option value="${i}" ${i==2?"selected":""}>${b} Hz</option>`).join("");
+$("fin").innerHTML=surf.map((s,i)=>`<label>${s.n}</label><select data-i="${i}">${opts[s.k].map(k=>`<option value="${k}" ${k==s.m?"selected":""}>${M[k][0]}</option>`).join("")}</select>`).join("");
+document.querySelectorAll("#fin select").forEach(e=>e.onchange=()=>{surf[+e.dataset.i].m=e.value;schedule()});
+function setFin(a){a.forEach((m,i)=>{surf[i].m=m});document.querySelectorAll("#fin select").forEach(e=>e.value=surf[+e.dataset.i].m);schedule()}
+$("pAs").onclick=()=>setFin(["carpet_thin","ceil_gypsum","gypsum_wall","gypsum_wall","gypsum_wall","glass"]);
+$("pTr").onclick=()=>setFin(["carpet_heavy","ceil_mineral","wall_absorber","gypsum_wall","gypsum_wall","glass"]);
+function readRoom(){
+ dim.L=clamp(+$("L").value||8,2,30);dim.W=clamp(+$("W").value||4,2,20);dim.H=clamp(+$("H").value||3,2,8);
+ [["sx","x",dim.L],["sy","y",dim.W],["sz","z",dim.H]].forEach(([id,k,m])=>{const e=$(id);e.max=(m-.2).toFixed(1);src[k]=clamp(+e.value,.2,m-.2);e.value=src[k];$("v"+id).textContent=f(src[k],1)+" m"});
+ [["rx","x",dim.L],["ry","y",dim.W],["rz","z",dim.H]].forEach(([id,k,m])=>{const e=$(id);e.max=(m-.2).toFixed(1);rec[k]=clamp(+e.value,.2,m-.2);e.value=rec[k];$("v"+id).textContent=f(rec[k],1)+" m"});
+ $("vsc").textContent=$("sc").value+" %";$("vsp").textContent="1/"+(+$("sp").value*4);
+ band=+$("bd").value;
+}
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+["L","W","H","sx","sy","sz","rx","ry","rz","nr","sc","tlo","thi"].forEach(id=>$(id).addEventListener("input",schedule));
+$("bd").onchange=()=>{readRoom();draw();drawCharts()};
+$("sp").oninput=readRoom;
+$("play").onclick=()=>{play=!play;$("play").textContent=play?"Pause":"Play";$("play").className=play?"on":""};
+$("seed").onclick=()=>{seed=(seed*7919+13)>>>0;schedule()};
+// set initial slider values
+$("sx").value=1;$("sy").value=2;$("sz").value=1.2;$("rx").value=6;$("ry").value=1.5;$("rz").value=1.2;
+let tm=null;function schedule(){readRoom();clearTimeout(tm);tm=setTimeout(compute,60)}
+// ---------- RNG ----------
+function rng(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+// ---------- ray tracing ----------
+const TMAX=3,DT=.005;
+function surfAlpha(){return surf.map(s=>M[s.m][1])}
+function trace(N,scat,sd){
+ const R=rng(sd),al=surfAlpha(),m=AIR.map(a=>a/4343),nb=Math.ceil(TMAX/DT),eg=B.map(()=>new Float64Array(nb));
+ const D=[dim.L,dim.W,dim.H],rr=.5,R2=rr*rr,e0=1/N;
+ const p=[0,0,0],d=[0,0,0],E=new Float64Array(6);
+ for(let r=0;r<N;r++){
+  let z=2*R()-1,ph=2*Math.PI*R(),s=Math.sqrt(1-z*z);
+  d[0]=s*Math.cos(ph);d[1]=s*Math.sin(ph);d[2]=z;p[0]=src.x;p[1]=src.y;p[2]=src.z;
+  for(let b=0;b<6;b++)E[b]=e0;let dist=0;
+  for(let n=0;n<4000;n++){
+   let t=1e9,ax=0,w=0;
+   for(let k=0;k<3;k++){let tk,wk;if(d[k]>1e-12){tk=(D[k]-p[k])/d[k];wk=k==2?1:k==0?3:5}else if(d[k]<-1e-12){tk=-p[k]/d[k];wk=k==2?0:k==0?2:4}else continue;if(tk<t){t=tk;ax=k;w=wk}}
+   if(t<0)t=0;
+   // receiver sphere test on segment
+   const wx=rec.x-p[0],wy=rec.y-p[1],wz=rec.z-p[2];let pr=wx*d[0]+wy*d[1]+wz*d[2];
+   if(pr>0){const tc=pr<t?pr:t;const dx=wx-d[0]*tc,dy=wy-d[1]*tc,dz=wz-d[2]*tc;
+    if(dx*dx+dy*dy+dz*dz<R2){const bi=Math.floor((dist+tc)/C/DT);if(bi<nb)for(let b=0;b<6;b++)eg[b][bi]+=E[b]*Math.exp(-m[b]*tc)}}
+   dist+=t;p[0]+=d[0]*t;p[1]+=d[1]*t;p[2]+=d[2]*t;
+   if(dist/C>=TMAX)break;
+   let mx=0;for(let b=0;b<6;b++){E[b]*=Math.exp(-m[b]*t)*(1-al[w][b]);if(E[b]>mx)mx=E[b]}
+   if(mx<e0*1e-6)break;
+   p[ax]=d[ax]>0?D[ax]:0;
+   const sgn=d[ax]>0?-1:1;
+   if(R()<scat){const u1=R(),u2=2*Math.PI*R(),rho=Math.sqrt(u1);const o1=(ax+1)%3,o2=(ax+2)%3;d[ax]=sgn*Math.sqrt(1-u1);d[o1]=rho*Math.cos(u2);d[o2]=rho*Math.sin(u2)}
+   else d[ax]=-d[ax];
+  }
+ }
+ return eg;
+}
+function analyse(eg){
+ const nb=eg[0].length,out=[];
+ eg.forEach(e=>{
+  const S=new Float64Array(nb);let acc=0;for(let i=nb-1;i>=0;i--){acc+=e[i];S[i]=acc}
+  const s0=S[0]||1e-30,db=Array.from(S,v=>10*Math.log10(Math.max(v,1e-30)/s0));
+  const fit=(hi,lo)=>{let i1=-1,i2=-1;for(let i=0;i<nb;i++){if(i1<0&&db[i]<=hi)i1=i;if(db[i]<=lo){i2=i;break}}
+   if(i1<0||i2<0||i2-i1<3)return NaN;
+   let sx=0,sy=0,sxx=0,sxy=0,n=0;for(let i=i1;i<=i2;i++){const x=i*DT;sx+=x;sy+=db[i];sxx+=x*x;sxy+=x*db[i];n++}
+   const sl=(n*sxy-sx*sy)/(n*sxx-sx*sx);return -60/sl};
+  let t20=fit(-5,-25),flag="";if(!isFinite(t20)){t20=fit(-5,-15);flag="*"}
+  out.push({e,db,t20,edt:fit(0,-10),flag});
+ });
+ return out;
+}
+// ---------- statistical ----------
+function theory(){
+ const {L,W,H}=dim,V=L*W*H,S=[L*W,L*W,W*H,W*H,L*H,L*H],St=S.reduce((a,b)=>a+b,0),al=surfAlpha();
+ const sab=[],eyr=[],A=[];
+ B.forEach((_,b)=>{let a=0;S.forEach((s,i)=>a+=s*al[i][b]);const air=4*(AIR[b]/4343)*V,am=Math.min(a/St,.999);A.push(a);
+  sab.push(.161*V/(a+air));eyr.push(.161*V/(-St*Math.log(1-am)+air))});
+ return {V,St,sab,eyr,A};
+}
+let th=null;
+function compute(){
+ const t0=performance.now();
+ const eg=trace(+$("nr").value,+$("sc").value/100,seed);
+ const an=analyse(eg);th=theory();sim={an,ms:Math.round(performance.now()-t0)};
+ buildPaths();results();drawCharts();draw();
+}
+// ---------- sample ray paths for animation ----------
+function buildPaths(){
+ const R=rng(seed+99),al=surfAlpha(),D=[dim.L,dim.W,dim.H],sc=+$("sc").value/100;paths=[];
+ for(let r=0;r<70;r++){
+  let z=2*R()-1,ph=2*Math.PI*R(),s=Math.sqrt(1-z*z);const d=[s*Math.cos(ph),s*Math.sin(ph),z],p=[src.x,src.y,src.z];
+  const pts=[{x:p[0],y:p[1],z:p[2],dist:0,en:[1,1,1,1,1,1]}];let dist=0;const E=[1,1,1,1,1,1];
+  for(let n=0;n<14;n++){
+   let t=1e9,ax=0,w=0;
+   for(let k=0;k<3;k++){let tk,wk;if(d[k]>1e-12){tk=(D[k]-p[k])/d[k];wk=k==2?1:k==0?3:5}else if(d[k]<-1e-12){tk=-p[k]/d[k];wk=k==2?0:k==0?2:4}else continue;if(tk<t){t=tk;ax=k;w=wk}}
+   dist+=t;for(let k=0;k<3;k++)p[k]+=d[k]*t;
+   for(let b=0;b<6;b++)E[b]*=(1-al[w][b]);
+   pts.push({x:p[0],y:p[1],z:p[2],dist,en:E.slice()});
+   p[ax]=d[ax]>0?D[ax]:0;const sgn=d[ax]>0?-1:1;
+   if(R()<sc){const u1=R(),u2=2*Math.PI*R(),rho=Math.sqrt(u1),o1=(ax+1)%3,o2=(ax+2)%3;d[ax]=sgn*Math.sqrt(1-u1);d[o1]=rho*Math.cos(u2);d[o2]=rho*Math.sin(u2)}else d[ax]=-d[ax];
+  }
+  paths.push(pts);
+ }
+}
+function posAt(pts,dd){let i=1;while(i<pts.length&&pts[i].dist<dd)i++;if(i>=pts.length)return null;const a=pts[i-1],b=pts[i],u=(dd-a.dist)/(b.dist-a.dist||1);
+ return {x:a.x+(b.x-a.x)*u,y:a.y+(b.y-a.y)*u,z:a.z+(b.z-a.z)*u,en:b.en[band],i}}
+// ---------- results ----------
+function results(){
+ const an=sim.an,mid=a=>(a[2]+a[3])/2,ts=an.map(a=>a.t20),ms=mid(ts),mS=mid(th.sab),mE=mid(th.eyr);
+ const lo=+$("tlo").value,hi=+$("thi").value;
+ $("kSim").textContent=f(ms)+" s";$("kSab").textContent=f(mS)+" s";$("kEyr").textContent=f(mE)+" s";
+ const st=!isFinite(ms)?"n/a":ms>hi+.005?"Too live":ms<lo-.005?"Too dead":"Pass";
+ const el=$("kSt");el.textContent=st;el.className=st=="Pass"?"pass":st=="Too live"?"bad":"mid";
+ $("kD").textContent=f(Math.hypot(src.x-rec.x,src.y-rec.y,src.z-rec.z),1)+" m";
+ let h="<thead><tr><th>Band Hz</th>"+B.map(b=>`<th>${b}</th>`).join("")+"</tr></thead><tbody>";
+ const al=surfAlpha(),St=th.St;
+ h+="<tr><td>Mean α</td>"+th.A.map(a=>`<td>${f(a/St)}</td>`).join("")+"</tr>";
+ h+="<tr><td>RT Sabine s</td>"+th.sab.map(x=>`<td>${f(x)}</td>`).join("")+"</tr>";
+ h+="<tr><td>RT Eyring s</td>"+th.eyr.map(x=>`<td>${f(x)}</td>`).join("")+"</tr>";
+ h+="<tr><td><b>RT simulated (T20) s</b></td>"+an.map(a=>`<td><b>${f(a.t20)}${a.flag}</b></td>`).join("")+"</tr>";
+ h+="<tr><td>EDT simulated s</td>"+an.map(a=>`<td>${f(a.edt)}</td>`).join("")+"</tr></tbody>";
+ $("tb").innerHTML=h;
+ let fix=`<span class="src">${$("nr").value} rays, ${sim.ms} ms. T20 from the -5 to -25 dB slope of the decay curve; EDT from 0 to -10 dB. The simulated value at one receiver position will differ from the room-average Sabine and Eyring values, which is normal: Sabine assumes a perfectly diffuse field. ${an.some(a=>a.flag)?"* decay did not reach -25 dB inside 3 s, so a shorter range was used.":""}</span>`;
+ if(st=="Too live"){const V=th.V,need=.161*V/hi-4*((AIR[2]+AIR[3])/2/4343)*V-(th.A[2]+th.A[3])/2;
+  fix=`<div>Above the target. To reach ${f(hi,2)} s by the Sabine estimate, add about <b>${f(need,1)} m²</b> Sabins at mid frequencies: try "Treated" or choose a mineral fibre ceiling and an absorptive wall panel.</div>`+fix}
+ $("fix").innerHTML=fix;
+}
+// ---------- charts ----------
+function setup(cv){const r=cv.getBoundingClientRect(),dpr=window.devicePixelRatio||1;const w=Math.round(r.width*dpr),h=Math.round(cv.clientHeight*dpr);if(cv.width!==w)cv.width=w;if(cv.height!==h)cv.height=h;const g=cv.getContext("2d");g.setTransform(dpr,0,0,dpr,0,0);g.clearRect(0,0,r.width,r.height);return {g,w:r.width,h:cv.clientHeight}}
+function drawCharts(){if(!sim)return;decay();bars()}
+function decay(){
+ const {g,w,h}=setup($("cd")),a=sim.an[band],P={l:40,r:10,t:10,b:28},pw=w-P.l-P.r,ph=h-P.t-P.b;
+ const rtmax=Math.max(a.t20||0,th.sab[band],th.eyr[band]);const tmax=Math.min(TMAX,Math.max(.4,rtmax*.9));
+ const X=t=>P.l+t/tmax*pw,Y=d=>P.t+(-d/60)*ph;
+ g.font="11px Segoe UI,sans-serif";g.fillStyle="#666";g.strokeStyle="#e4e6e8";g.lineWidth=1;
+ for(let d=0;d<=60;d+=10){g.beginPath();g.moveTo(P.l,Y(-d));g.lineTo(w-P.r,Y(-d));g.stroke();g.textAlign="right";g.fillText(-d,P.l-4,Y(-d)+4)}
+ const st=tmax>1.5?.5:tmax>.6?.2:.1;g.textAlign="center";for(let t=0;t<=tmax+1e-9;t+=st){g.fillText(t.toFixed(1),X(t),h-12)}
+ g.fillText("time s",P.l+pw/2,h-1);g.save();g.translate(10,P.t+ph/2);g.rotate(-Math.PI/2);g.fillText("dB",0,0);g.restore();
+ // echogram
+ const e=a.e;let pk=0;e.forEach(v=>{if(v>pk)pk=v});
+ g.strokeStyle="#b9bec4";g.beginPath();let first=true;
+ for(let i=0;i<e.length;i++){const t=i*DT;if(t>tmax)break;if(e[i]<=0)continue;const d=Math.max(-60,10*Math.log10(e[i]/pk));g.moveTo(X(t),Y(d));g.lineTo(X(t),Y(-60))}
+ g.stroke();
+ // theory
+ const line=(rt,c)=>{g.strokeStyle=c;g.setLineDash([5,4]);g.lineWidth=1.5;g.beginPath();g.moveTo(X(0),Y(0));g.lineTo(X(Math.min(tmax,rt)),Y(-60*Math.min(tmax,rt)/rt));g.stroke();g.setLineDash([])};
+ line(th.sab[band],"#d97706");line(th.eyr[band],"#15803d");
+ g.strokeStyle="#2563c9";g.lineWidth=2;g.beginPath();
+ for(let i=0;i<a.db.length;i++){const t=i*DT;if(t>tmax)break;const d=Math.max(-60,a.db[i]);i?g.lineTo(X(t),Y(d)):g.moveTo(X(t),Y(d))}g.stroke();
+ g.lineWidth=1;g.textAlign="left";const lg=[["Simulated EDC","#2563c9"],["Sabine","#d97706"],["Eyring","#15803d"]];
+ lg.forEach((l,i)=>{g.fillStyle=l[1];g.fillRect(w-120,P.t+6+i*14,14,3);g.fillStyle="#333";g.fillText(l[0],w-102,P.t+11+i*14)});
+}
+function bars(){
+ const {g,w,h}=setup($("cb")),P={l:36,r:8,t:10,b:30},pw=w-P.l-P.r,ph=h-P.t-P.b;
+ const sim20=sim.an.map(a=>a.t20);let mx=Math.max(...sim20.filter(isFinite),...th.sab,...th.eyr,+$("thi").value)*1.1;mx=Math.max(.6,Math.ceil(mx*5)/5);
+ const Y=v=>P.t+ph-(v/mx)*ph;g.font="11px Segoe UI,sans-serif";g.strokeStyle="#e4e6e8";g.fillStyle="#666";g.textAlign="right";
+ const st=mx>2?.5:.2;for(let v=0;v<=mx+1e-9;v+=st){g.beginPath();g.moveTo(P.l,Y(v));g.lineTo(w-P.r,Y(v));g.stroke();g.fillText(v.toFixed(1),P.l-4,Y(v)+4)}
+ const gw=pw/6;g.fillStyle="rgba(27,122,67,.14)";g.fillRect(P.l+gw*2,Y(+$("thi").value),gw*2,Y(+$("tlo").value)-Y(+$("thi").value));
+ const cols=["#2563c9","#d97706","#15803d"],sets=[sim20,th.sab,th.eyr];
+ for(let b=0;b<6;b++){const bw=gw*.24;sets.forEach((s,k)=>{const v=s[b];if(!isFinite(v))return;g.fillStyle=cols[k];g.fillRect(P.l+gw*b+gw*.14+k*bw*1.05,Y(v),bw,Y(0)-Y(v))});
+  g.fillStyle="#555";g.textAlign="center";g.fillText(B[b],P.l+gw*(b+.5),h-14);if(b==band){g.fillStyle="#2563c9";g.fillRect(P.l+gw*b+4,h-8,gw-8,2)}}
+ g.fillStyle="#666";g.fillText("Hz",w-12,h-14);g.textAlign="left";
+ [["Simulated","#2563c9"],["Sabine","#d97706"],["Eyring","#15803d"]].forEach((l,i)=>{g.fillStyle=l[1];g.fillRect(P.l+6+i*74,P.t+2,10,8);g.fillStyle="#333";g.fillText(l[0],P.l+20+i*74,P.t+10)});
+}
+// ---------- 3D view ----------
+const cam={yaw:-.75,pitch:.5,zoom:1};
+function proj(x,y,z,W,Hh){
+ const {L,W:Wd,H}=dim;x-=L/2;y-=Wd/2;z-=H/2;
+ const cy=Math.cos(cam.yaw),sy=Math.sin(cam.yaw),cp=Math.cos(cam.pitch),sp=Math.sin(cam.pitch);
+ let x1=x*cy-y*sy,y1=x*sy+y*cy;let y2=y1*cp-z*sp,z2=y1*sp+z*cp; // y2 depth axis
+ const R=Math.max(L,Wd,H)*1.9/cam.zoom,k=R/(R+y2);const sc=Math.min(W,Hh)/(Math.max(L,Wd,H)*1.45)*cam.zoom;
+ return {x:W/2+x1*k*sc,y:Hh/2-z2*k*sc,d:y2,k}}
+function draw(){
+ draw3();drawPlan();
+}
+function draw3(){
+ const {g,w,h}=setup($("c3")),{L,W:Wd,H}=dim,al=surfAlpha();
+ const P=(x,y,z)=>proj(x,y,z,w,h);
+ const faces=[[0,[[0,0,0],[L,0,0],[L,Wd,0],[0,Wd,0]]],[1,[[0,0,H],[L,0,H],[L,Wd,H],[0,Wd,H]]],[2,[[0,0,0],[0,Wd,0],[0,Wd,H],[0,0,H]]],[3,[[L,0,0],[L,Wd,0],[L,Wd,H],[L,0,H]]],[4,[[0,0,0],[L,0,0],[L,0,H],[0,0,H]]],[5,[[0,Wd,0],[L,Wd,0],[L,Wd,H],[0,Wd,H]]]];
+ const fs=faces.map(([i,v])=>{const q=v.map(p=>P(...p));return {i,q,d:q.reduce((a,b)=>a+b.d,0)/4}}).sort((a,b)=>b.d-a.d);
+ const hex=c=>{const n=parseInt(c.slice(1),16);return [n>>16,n>>8&255,n&255]};
+ fs.forEach(F=>{const c=hex(M[surf[F.i].m][2]),front=F.d<0||false;g.beginPath();F.q.forEach((p,j)=>j?g.lineTo(p.x,p.y):g.moveTo(p.x,p.y));g.closePath();
+  g.fillStyle=`rgba(${c[0]},${c[1]},${c[2]},${F.i==0?.75:F.i==1?.22:.28})`;g.fill();g.strokeStyle="rgba(60,70,80,.55)";g.lineWidth=1;g.stroke()});
+ // grid on floor
+ g.strokeStyle="rgba(0,0,0,.07)";for(let x=1;x<L;x++){const a=P(x,0,0),b=P(x,Wd,0);g.beginPath();g.moveTo(a.x,a.y);g.lineTo(b.x,b.y);g.stroke()}for(let y=1;y<Wd;y++){const a=P(0,y,0),b=P(L,y,0);g.beginPath();g.moveTo(a.x,a.y);g.lineTo(b.x,b.y);g.stroke()}
+ // rays
+ const dd=C*tAnim;const trail=18;
+ paths.forEach(pts=>{const head=posAt(pts,dd);if(!head)return;const st=Math.max(0,dd-trail);
+  g.beginPath();let a=posAt(pts,st)||pts[0];let p0=P(a.x,a.y,a.z);g.moveTo(p0.x,p0.y);
+  for(let i=1;i<pts.length;i++){if(pts[i].dist>st&&pts[i].dist<dd){const q=P(pts[i].x,pts[i].y,pts[i].z);g.lineTo(q.x,q.y)}}
+  const ph=P(head.x,head.y,head.z);g.lineTo(ph.x,ph.y);
+  const lv=clamp(10*Math.log10(Math.max(head.en,1e-6))/-40,0,1);const al=.85*(1-lv)+.1;
+  g.strokeStyle=`rgba(37,99,201,${al*.55})`;g.lineWidth=1;g.stroke();
+  g.fillStyle=`rgba(37,99,201,${al})`;g.beginPath();g.arc(ph.x,ph.y,2.4,0,7);g.fill()});
+ // markers
+ const mk=(p,c,t)=>{const q=P(p.x,p.y,p.z),f=P(p.x,p.y,0);g.strokeStyle="rgba(0,0,0,.3)";g.setLineDash([2,3]);g.beginPath();g.moveTo(q.x,q.y);g.lineTo(f.x,f.y);g.stroke();g.setLineDash([]);
+  g.fillStyle=c;g.beginPath();g.arc(q.x,q.y,7,0,7);g.fill();g.strokeStyle="#fff";g.lineWidth=2;g.stroke();g.fillStyle="#222";g.font="11px Segoe UI";g.textAlign="left";g.fillText(t,q.x+10,q.y+4)};
+ mk(src,"#d33","Source");mk(rec,"#2563c9","Receiver");
+ g.fillStyle="#666";g.font="11px Segoe UI";g.textAlign="left";g.fillText(`${L} × ${Wd} × ${H} m, V = ${f(L*Wd*H,0)} m³ · t = ${f(tAnim,3)} s (slowed)`,8,h-8);
+}
+// ---------- plan ----------
+let planGeom=null;
+function drawPlan(){
+ const {g,w,h}=setup($("cp")),{L,W:Wd}=dim,pad=22,s=Math.min((w-2*pad)/L,(h-2*pad)/Wd),ox=(w-L*s)/2,oy=(h-Wd*s)/2;planGeom={s,ox,oy};
+ const X=x=>ox+x*s,Y=y=>oy+(Wd-y)*s;
+ g.fillStyle="#fff";g.fillRect(X(0),Y(Wd),L*s,Wd*s);
+ g.fillStyle=M[surf[0].m][2]+"55";g.fillRect(X(0),Y(Wd),L*s,Wd*s);
+ g.strokeStyle="rgba(0,0,0,.07)";for(let x=1;x<L;x++){g.beginPath();g.moveTo(X(x),Y(0));g.lineTo(X(x),Y(Wd));g.stroke()}for(let y=1;y<Wd;y++){g.beginPath();g.moveTo(X(0),Y(y));g.lineTo(X(L),Y(y));g.stroke()}
+ // walls coloured by material
+ const wall=(i,x1,y1,x2,y2)=>{g.strokeStyle=M[surf[i].m][2];g.lineWidth=7;g.beginPath();g.moveTo(X(x1),Y(y1));g.lineTo(X(x2),Y(y2));g.stroke();g.strokeStyle="rgba(50,60,70,.8)";g.lineWidth=1;g.stroke()};
+ wall(2,0,0,0,Wd);wall(3,L,0,L,Wd);wall(4,0,0,L,0);wall(5,0,Wd,L,Wd);
+ const dd=C*tAnim;
+ paths.forEach(pts=>{const head=posAt(pts,dd);if(!head)return;const st=Math.max(0,dd-18);g.beginPath();const a=posAt(pts,st)||pts[0];g.moveTo(X(a.x),Y(a.y));
+  for(let i=1;i<pts.length;i++)if(pts[i].dist>st&&pts[i].dist<dd)g.lineTo(X(pts[i].x),Y(pts[i].y));g.lineTo(X(head.x),Y(head.y));g.strokeStyle="rgba(37,99,201,.28)";g.lineWidth=1;g.stroke()});
+ // direct path
+ g.strokeStyle="rgba(0,0,0,.35)";g.setLineDash([4,3]);g.beginPath();g.moveTo(X(src.x),Y(src.y));g.lineTo(X(rec.x),Y(rec.y));g.stroke();g.setLineDash([]);
+ [[src,"#d33"],[rec,"#2563c9"]].forEach(([p,c])=>{g.fillStyle=c;g.beginPath();g.arc(X(p.x),Y(p.y),8,0,7);g.fill();g.strokeStyle="#fff";g.lineWidth=2;g.stroke()});
+ g.fillStyle="#555";g.font="11px Segoe UI";g.textAlign="center";g.fillText(`${L} m`,X(L/2),oy+Wd*s+14);
+ g.save();g.translate(ox-12,oy+Wd*s/2);g.rotate(-Math.PI/2);g.fillText(`${Wd} m`,0,0);g.restore();
+}
+// ---------- interaction ----------
+(function(){
+ const c3=$("c3");let drag=null;
+ c3.addEventListener("pointerdown",e=>{drag={x:e.clientX,y:e.clientY};c3.setPointerCapture(e.pointerId)});
+ c3.addEventListener("pointermove",e=>{if(!drag)return;cam.yaw-=(e.clientX-drag.x)*.008;cam.pitch=clamp(cam.pitch+(e.clientY-drag.y)*.008,-.2,1.5);drag={x:e.clientX,y:e.clientY};if(!play)draw()});
+ c3.addEventListener("pointerup",()=>drag=null);
+ c3.addEventListener("wheel",e=>{e.preventDefault();cam.zoom=clamp(cam.zoom*(e.deltaY<0?1.1:.9),.5,3);if(!play)draw()},{passive:false});
+ const cp=$("cp");let mv=null;
+ const pos=e=>{const r=cp.getBoundingClientRect(),g=planGeom;return {x:clamp((e.clientX-r.left-g.ox)/g.s,.2,dim.L-.2),y:clamp(dim.W-(e.clientY-r.top-g.oy)/g.s,.2,dim.W-.2)}};
+ cp.addEventListener("pointerdown",e=>{const p=pos(e);const ds=Math.hypot(p.x-src.x,p.y-src.y),dr=Math.hypot(p.x-rec.x,p.y-rec.y);mv=ds<dr?"s":"r";if(Math.min(ds,dr)>1)mv=null;if(mv)cp.setPointerCapture(e.pointerId)});
+ cp.addEventListener("pointermove",e=>{if(!mv)return;const p=pos(e),t=mv=="s"?src:rec,id=mv=="s"?"s":"r";$(id+"x").value=p.x.toFixed(1);$(id+"y").value=p.y.toFixed(1);schedule();});
+ cp.addEventListener("pointerup",()=>mv=null);
+})();
+// ---------- animation loop ----------
+let last=performance.now();
+function frame(now){const dt=(now-last)/1000;last=now;
+ if(play&&sim){tAnim+=dt/(+$("sp").value*4)*1;const maxT=Math.min(.35,45/C);if(tAnim>maxT)tAnim=0;draw()}
+ requestAnimationFrame(frame)}
+window.addEventListener("resize",()=>{drawCharts();draw()});
+readRoom();compute();requestAnimationFrame(frame);
+</script></body></html>
