@@ -34,6 +34,7 @@ svg text{font-size:11px;fill:#333}.chip{display:inline-block;padding:0 6px;borde
 <div class="bar">
 <label>Rooms: <select><option>Selected rooms (or all if none)</option><option>Rooms visible in active view</option><option>All placed rooms</option></select></label>
 <label>Formula: <select id="formula"><option>Sabine</option><option>Eyring</option></select></label>
+<label>Mid RT: <select id="midd"><option value="2">500 + 1k Hz</option><option value="3">500, 1k, 2k Hz (RT sheet)</option></select></label>
 <label><input type="checkbox" id="air" checked> Air absorption</label>
 <label>Furnishings % of floor: <input type="number" id="furn" value="0" min="0" max="100"></label>
 <label>STI distance m: <input type="number" id="dist" value="4" min="1" step="0.5"></label>
@@ -93,7 +94,7 @@ r.s.forEach(x=>{const al=M[x[3]][1];B.forEach((_,b)=>A[b]+=x[2]*al[b])});
 if(o.furn>0)B.forEach((_,b)=>A[b]+=r.fa*o.furn*M.furnishings[1][b]);
 const sab=[],eyr=[],ma=[];
 B.forEach((_,b)=>{const air=4*airM(b,o.air)*V,a=Math.min(A[b]/S,.999);ma.push(A[b]/S);sab.push(.161*V/(A[b]+air));eyr.push(.161*V/(-S*Math.log(1-a)+air))});
-const sel=o.eyr?eyr:sab,mid=a=>(a[2]+a[3])/2,c=C[r.type];
+const sel=o.eyr?eyr:sab,mid=a=>$("midd").value==="3"?(a[2]+a[3]+a[4])/3:(a[2]+a[3])/2,c=C[r.type];
 let status="No criterion";if(c){status=(c[2]>0&&mid(sel)>c[2]+.005)?"Too live":(c[1]>0&&mid(sel)<c[1]-.005)?"Too dead":"Pass"}
 let extra=0;if(status==="Too live"){const need=.161*V/c[2]-4*(airM(2,o.air)+airM(3,o.air))/2*V;extra=Math.max(0,need-(A[2]+A[3])/2)}
 const T7=[...sel],A7=B.map((_,b)=>A[b]+4*airM(b,o.air)*V),air8=4*(o.air?AIR8/4343:0)*V,a8=Math.min(A[5]/S,.999);
@@ -126,6 +127,6 @@ function tab(n){$("p1").style.display=n===1?"":"none";$("p2").style.display=n===
 function toast(m){$("st").textContent=m}
 function exportCsv(){const o=opts();let c="Number,Name,Level,Room type,Volume m3,RT mid Sabine,RT mid Eyring,Status,STI\n"+R.map(r=>[r.no,r.name,r.lvl,r.c||(C[r.type]||[""])[0],r.vol,r.res.ms.toFixed(2),r.res.me.toFixed(2),r.res.status,r.res.sti.toFixed(2)].join(",")).join("\n");
 try{navigator.clipboard.writeText(c).then(()=>toast("Summary CSV copied to clipboard."),()=>toast("Clipboard blocked here. The real add-in saves a CSV file."))}catch(e){toast("Clipboard blocked here. The real add-in saves a CSV file.")}}
-["formula","air","furn","dist"].forEach(i=>$(i).addEventListener("input",render));
+["formula","midd","air","furn","dist"].forEach(i=>$(i).addEventListener("input",render));
 render();
 </script></body></html>

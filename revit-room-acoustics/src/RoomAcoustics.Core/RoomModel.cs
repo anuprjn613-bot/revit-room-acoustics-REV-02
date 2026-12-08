@@ -39,6 +39,8 @@ namespace RoomAcoustics.Core
     {
         public bool IncludeAir = true;
         public Formula Formula = Formula.Sabine;
+        /// <summary>Which bands make up the single "mid" RT used for the criterion. Default 500 Hz + 1 kHz; the RT_2928 sheet uses 500 Hz to 2 kHz.</summary>
+        public MidDefinition Mid = MidDefinition.Mean500And1k;
         /// <summary>Furnishings allowance as a fraction of floor area (0 to 1+). 0 disables.</summary>
         public double FurnishingsFraction = 0.0;
         // Speech intelligibility inputs

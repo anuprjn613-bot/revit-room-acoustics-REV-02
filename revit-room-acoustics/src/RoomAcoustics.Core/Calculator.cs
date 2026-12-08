@@ -7,6 +7,15 @@ namespace RoomAcoustics.Core
     {
         public const double SabineK = 0.161; // 55.3 / c at 20 C
 
+        // Sum of surfaces labelled as floor (best effort: label starts with "Floor").
+        static double floorSum(RoomInput room)
+        {
+            double s = 0;
+            foreach (var x in room.Surfaces)
+                if (!x.IsAdded && x.Area > 0 && x.Label != null && x.Label.StartsWith("Floor", StringComparison.OrdinalIgnoreCase)) s += x.Area;
+            return s;
+        }
+
         public static RoomResult Analyse(RoomInput room, MaterialLibrary lib, CriteriaSet criteria, CalcOptions opt)
         {
             var r = new RoomResult { Room = room };
@@ -19,7 +28,8 @@ namespace RoomAcoustics.Core
             {
                 var m = lib.Find(s.MaterialId);
                 if (m == null) { r.Warnings.Add("Unknown material id '" + s.MaterialId + "' on " + s.Label); return; }
-                if (s.Area <= 0) return;
+                if (s.Area < 0) { r.Warnings.Add("Negative area ignored on " + s.Label + ": check that finishes do not overlap or exceed the surface."); return; }
+                if (s.Area == 0) return;
                 MaterialBreakdown mb;
                 if (!byMat.TryGetValue(m.Id, out mb))
                 {
@@ -47,6 +57,8 @@ namespace RoomAcoustics.Core
             }
 
             r.TotalArea = envelope;
+            if (room.FloorArea > 0 && Math.Abs(floorSum(room) - room.FloorArea) > 0.02 * room.FloorArea && floorSum(room) > 0)
+                r.Warnings.Add("Floor finishes total " + floorSum(room).ToString("0.0") + " m2 but the floor area is " + room.FloorArea.ToString("0.0") + " m2.");
             if (envelope <= 0) { r.Warnings.Add("No bounding surface area found."); return r; }
 
             for (int b = 0; b < Bands.Count; b++)
@@ -63,9 +75,9 @@ namespace RoomAcoustics.Core
                 r.Selected[b] = opt.Formula == Formula.Sabine ? r.Sabine[b] : r.Eyring[b];
             }
 
-            r.MidSabine = Bands.Mid(r.Sabine);
-            r.MidEyring = Bands.Mid(r.Eyring);
-            r.MidSelected = Bands.Mid(r.Selected);
+            r.MidSabine = Bands.Mid(r.Sabine, opt.Mid);
+            r.MidEyring = Bands.Mid(r.Eyring, opt.Mid);
+            r.MidSelected = Bands.Mid(r.Selected, opt.Mid);
             r.LowToMidRatio = r.MidSelected > 0 ? r.Selected[0] / r.MidSelected : 0;
 
             if (r.MeanAlpha[Bands.Idx500] > 0.5)
@@ -78,7 +90,7 @@ namespace RoomAcoustics.Core
             if (r.Criteria != null)
             {
                 r.Status = r.Criteria.Evaluate(r.MidSelected);
-                double aMid = Bands.Mid(r.AbsorptionSabins);
+                double aMid = Bands.Mid(r.AbsorptionSabins, opt.Mid);
                 if (r.Status == "Too live" && r.Criteria.MaxRt > 0)
                 {
                     double airMid = 4.0 * 0.5 * (Bands.AirM(Bands.Idx500, opt.IncludeAir) + Bands.AirM(Bands.Idx1000, opt.IncludeAir)) * room.Volume;
