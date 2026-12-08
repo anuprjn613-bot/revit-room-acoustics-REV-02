@@ -31,6 +31,12 @@ namespace RoomAcoustics.Revit
             _calc = new SpatialElementGeometryCalculator(doc, opts);
         }
 
+        /// <summary>Floor / Ceiling / Wall from the face normal (room solid faces point out of the room: up = ceiling, down = floor).</summary>
+        static string ZoneOf(XYZ n)
+        {
+            return n.Z > 0.5 ? "Ceiling" : (n.Z < -0.5 ? "Floor" : "Wall");
+        }
+
         public RoomInput Extract(Room room)
         {
             var input = new RoomInput
@@ -79,11 +85,12 @@ namespace RoomAcoustics.Revit
                     string cat, typeName, matName, fallback;
                     Describe(owner, el, sub.GetBoundingElementFace(), n, out cat, out typeName, out matName, out fallback);
                     string label = cat + (typeName.Length > 0 ? ": " + typeName : "");
-                    string key = label + "|" + matName + "|" + fallback;
+                    string zone = ZoneOf(n);
+                    string key = label + "|" + matName + "|" + fallback + "|" + zone;
                     Surface s;
                     if (!merged.TryGetValue(key, out s))
                     {
-                        s = new Surface { Label = label, SourceName = matName, FallbackId = fallback };
+                        s = new Surface { Label = label, SourceName = matName, FallbackId = fallback, Zone = ZoneOf(n) };
                         merged[key] = s; input.Surfaces.Add(s);
                     }
                     s.Area += a;
@@ -93,11 +100,11 @@ namespace RoomAcoustics.Revit
                 if (left > 0.05)
                 {
                     string fb = n.Z > 0.5 ? MaterialLibrary.FallbackCeiling : (n.Z < -0.5 ? MaterialLibrary.FallbackFloor : MaterialLibrary.FallbackWall);
-                    string key = "Unbounded|" + fb;
+                    string key = "Unbounded|" + fb + "|" + ZoneOf(n);
                     Surface s;
                     if (!merged.TryGetValue(key, out s))
                     {
-                        s = new Surface { Label = "Unbounded face (no bounding element, default assumed)", SourceName = "", FallbackId = fb };
+                        s = new Surface { Label = "Unbounded face (no bounding element, default assumed)", SourceName = "", FallbackId = fb, Zone = ZoneOf(n) };
                         merged[key] = s; input.Surfaces.Add(s);
                     }
                     s.Area += left;

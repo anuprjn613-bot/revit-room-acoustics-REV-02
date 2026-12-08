@@ -11,6 +11,7 @@ namespace RoomAcoustics.Core
         public string FallbackId;   // library id to use when SourceName matches nothing
         public double Area;         // m2
         public bool IsAdded;        // true for furnishings / seating (not part of the bounding envelope)
+        public string Zone = "";    // "Floor", "Wall", "Ceiling" or "Object"; empty when unknown
         public bool Matched = true; // false when MaterialId came from a category fallback
     }
 
@@ -26,6 +27,8 @@ namespace RoomAcoustics.Core
         public double FloorArea;
         public List<Surface> Surfaces = new List<Surface>();
         public List<string> Notes = new List<string>();
+        /// <summary>Extra surface lines typed in by the user (panels, baffles, furniture, glass...). Kept apart from the Revit extraction so a re-analyse does not lose them.</summary>
+        public List<ManualSurface> Manual = new List<ManualSurface>();
 
         public double EnvelopeArea
         {
@@ -71,7 +74,8 @@ namespace RoomAcoustics.Core
         public double LowToMidRatio;             // RT(125)/RTmid, selected formula
         public RoomTypeCriteria Criteria;        // may be null
         public string Status = "No criterion";   // Pass / Too live / Too dead / No criterion
-        public double AdditionalSabinsToMax;     // extra mid-freq absorption needed to reach the max, 0 if none
+        public double AdditionalSabinsToMax;
+        public double AbsorptionChangeSabins;    // + add / - remove mid-band absorption to reach the nearest target limit (0 when passing); uses the selected formula     // extra mid-freq absorption needed to reach the max, 0 if none
         public double CriticalDistance;          // m, mid-freq
         public double Sti = double.NaN;
         public string StiRating = "";

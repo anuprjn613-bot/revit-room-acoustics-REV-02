@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
@@ -37,12 +38,23 @@ namespace RoomAcoustics.Revit
         public string Eyring { get { return Result.MidEyring.ToString("0.00"); } }
         public string Target { get { return Result.Criteria != null ? Result.Criteria.RangeText() : "-"; } }
         public string Status { get { return Result.Status; } }
-        public string Extra { get { return Result.AdditionalSabinsToMax > 0 ? Result.AdditionalSabinsToMax.ToString("0.0") : ""; } }
+        public string Extra { get { return Math.Abs(Result.AbsorptionChangeSabins) > 0.05 ? Result.AbsorptionChangeSabins.ToString("+0.0;-0.0") : ""; } }
         public string Sti { get { return double.IsNaN(Result.Sti) ? "" : Result.Sti.ToString("0.00") + " " + Result.StiRating; } }
         public string Flags { get { return Result.Warnings.Count + Input.Notes.Count > 0 ? (Result.Warnings.Count + Input.Notes.Count) + " note(s)" : ""; } }
 
         /// <summary>Bound two-way to the room type combo box.</summary>
         public string PendingTypeName { get; set; }
+    }
+
+    /// <summary>One user-typed extra surface line (panel, glass, baffles, furniture). Saved to manual_surfaces.csv.</summary>
+    public class ManualRow
+    {
+        public string Room { get; set; }          // room number
+        public string Zone { get; set; }          // Floor / Wall / Ceiling / Object
+        public string Description { get; set; }
+        public string Material { get; set; }      // library material NAME
+        public double Area { get; set; }
+        public bool Deduct { get; set; }          // takes the place of existing surface in the same zone
     }
 
     public class MapRow
@@ -62,6 +74,9 @@ namespace RoomAcoustics.Revit
         readonly List<RoomRow> _rows = new List<RoomRow>();
         readonly DataGrid _grid = new DataGrid();
         readonly DataGrid _mapGrid = new DataGrid();
+        readonly DataGrid _manualGrid = new DataGrid();
+        readonly ObservableCollection<ManualRow> _manual = new ObservableCollection<ManualRow>();
+        DataGridComboBoxColumn _manualRoomCol;
         readonly TextBox _detail = new TextBox();
         readonly ComboBox _scope = new ComboBox();
         readonly ComboBox _formula = new ComboBox();
@@ -81,6 +96,7 @@ namespace RoomAcoustics.Revit
             Title = "Room Acoustics";
             Width = 1200; Height = 760;
             WindowStartupLocation = WindowStartupLocation.CenterScreen;
+            LoadManual();
             Content = BuildUi();
         }
 
@@ -142,6 +158,18 @@ namespace RoomAcoustics.Revit
             ConfigureMapGrid();
             tabs.Items.Add(new TabItem { Header = "Material mapping", Content = _mapGrid });
 
+            // Extra surfaces tab
+            ConfigureManualGrid();
+            var manualPanel = new DockPanel();
+            var mbar = new WrapPanel { Margin = new Thickness(8) };
+            DockPanel.SetDock(mbar, Dock.Top);
+            mbar.Children.Add(new TextBlock { Text = "Add panels, glass, baffles, furniture or people that are not in the Revit model. Pick the room, zone, material and area. Tick 'Replaces' to take the area out of the model surface of the same zone (like entering walls net in the Excel sheet).", TextWrapping = TextWrapping.Wrap, MaxWidth = 900, VerticalAlignment = VerticalAlignment.Center });
+            mbar.Children.Add(Button("Add line", (s, e) => AddManualLine()));
+            mbar.Children.Add(Button("Delete selected line", (s, e) => DeleteManualLine()));
+            manualPanel.Children.Add(mbar);
+            manualPanel.Children.Add(_manualGrid);
+            tabs.Items.Add(new TabItem { Header = "Extra surfaces", Content = manualPanel });
+
             root.Children.Add(tabs);
             return root;
         }
@@ -176,7 +204,7 @@ namespace RoomAcoustics.Revit
             col("Vol m3", "Volume", 60); col("Floor m2", "Area", 65);
             col("RT mid Sabine", "Sabine", 90); col("RT mid Eyring", "Eyring", 90);
             col("Target", "Target", 90); col("Status", "Status", 80);
-            col("Extra absorption m2", "Extra", 120); col("STI", "Sti", 100); col("Notes", "Flags", 70);
+            col("Absorption change m2 (+add / -remove)", "Extra", 200); col("STI", "Sti", 100); col("Notes", "Flags", 70);
 
             _grid.CellEditEnding += (s, e) =>
             {
@@ -207,6 +235,93 @@ namespace RoomAcoustics.Revit
                 }
             }
             public object ConvertBack(object v, Type t, object p, System.Globalization.CultureInfo c) { throw new NotSupportedException(); }
+        }
+
+        void ConfigureManualGrid()
+        {
+            _manualGrid.AutoGenerateColumns = false;
+            _manualGrid.CanUserAddRows = false;
+            _manualGrid.ItemsSource = _manual;
+            _manualRoomCol = new DataGridComboBoxColumn { Header = "Room no.", SelectedItemBinding = new Binding("Room"), Width = 90, ItemsSource = new List<string>() };
+            _manualGrid.Columns.Add(_manualRoomCol);
+            _manualGrid.Columns.Add(new DataGridComboBoxColumn { Header = "Zone", SelectedItemBinding = new Binding("Zone"), Width = 90, ItemsSource = ManualSurface.Zones });
+            _manualGrid.Columns.Add(new DataGridTextColumn { Header = "Description", Binding = new Binding("Description"), Width = 220 });
+            _manualGrid.Columns.Add(new DataGridComboBoxColumn { Header = "Material", SelectedItemBinding = new Binding("Material"), Width = 340, ItemsSource = _lib.Items.Select(m => m.Name).ToList() });
+            _manualGrid.Columns.Add(new DataGridTextColumn { Header = "Area m2", Binding = new Binding("Area"), Width = 80 });
+            _manualGrid.Columns.Add(new DataGridCheckBoxColumn { Header = "Replaces model surface", Binding = new Binding("Deduct"), Width = 150 });
+            _manualGrid.CellEditEnding += (s, e) => _manualGrid.Dispatcher.BeginInvoke(new Action(ManualChanged));
+        }
+
+        void RefreshManualRooms()
+        {
+            if (_manualRoomCol != null) _manualRoomCol.ItemsSource = _rows.Select(r => ManualSurface.KeyOf(r.Input)).ToList();
+        }
+
+        void AddManualLine()
+        {
+            var sel = _grid.SelectedItem as RoomRow;
+            _manual.Add(new ManualRow
+            {
+                Room = sel != null ? ManualSurface.KeyOf(sel.Input) : (_rows.Count > 0 ? ManualSurface.KeyOf(_rows[0].Input) : ""),
+                Zone = "Wall", Description = "", Material = _lib.Items.Count > 0 ? _lib.Items[0].Name : "", Area = 0
+            });
+            ManualChanged();
+        }
+
+        void DeleteManualLine()
+        {
+            var m = _manualGrid.SelectedItem as ManualRow;
+            if (m != null) { _manual.Remove(m); ManualChanged(); }
+        }
+
+        void ManualChanged()
+        {
+            SaveManual();
+            if (_rows.Count > 0) Recalculate();
+        }
+
+        void LoadManual()
+        {
+            _manual.Clear();
+            try
+            {
+                foreach (var m in ManualSurface.Load(Settings.ManualPath))
+                {
+                    var mat = _lib.Find(m.MaterialId);
+                    _manual.Add(new ManualRow { Room = m.RoomKey, Zone = m.Zone, Description = m.Description, Material = mat != null ? mat.Name : "", Area = m.Area, Deduct = m.Deduct });
+                }
+            }
+            catch { }
+        }
+
+        void SaveManual()
+        {
+            try
+            {
+                var list = _manual.Select(m =>
+                {
+                    var mat = _lib.Items.FirstOrDefault(x => x.Name == m.Material);
+                    return new ManualSurface { RoomKey = m.Room ?? "", Zone = m.Zone ?? "Wall", Description = m.Description ?? "", MaterialId = mat != null ? mat.Id : "", Area = m.Area, Deduct = m.Deduct };
+                }).ToList();
+                ManualSurface.Save(Settings.ManualPath, list);
+            }
+            catch (Exception ex) { _status.Text = "Could not save extra surface lines: " + ex.Message; }
+        }
+
+        void ApplyManual()
+        {
+            foreach (var row in _rows)
+            {
+                string key = ManualSurface.KeyOf(row.Input);
+                row.Input.Manual.Clear();
+                foreach (var m in _manual)
+                {
+                    if (m.Room != key || m.Area <= 0) continue;
+                    var mat = _lib.Items.FirstOrDefault(x => x.Name == m.Material);
+                    if (mat == null) continue;
+                    row.Input.Manual.Add(new ManualSurface { RoomKey = key, Zone = m.Zone ?? "Wall", Description = m.Description ?? "", MaterialId = mat.Id, Area = m.Area, Deduct = m.Deduct });
+                }
+            }
         }
 
         void ConfigureMapGrid()
@@ -303,6 +418,8 @@ namespace RoomAcoustics.Revit
         void Recalculate()
         {
             var opt = Options();
+            ApplyManual();
+            RefreshManualRooms();
             foreach (var row in _rows)
             {
                 _lib.Resolve(row.Input);
@@ -351,10 +468,14 @@ namespace RoomAcoustics.Revit
                 var m = _lib.Find(s.MaterialId);
                 sb.AppendLine(string.Format("  {0,8:0.00}  {1,-48} -> {2}{3}", s.Area, Trunc(s.Label + " / " + s.SourceName, 48), m != null ? m.Name : "?", s.Matched ? "" : "   [default, check mapping]"));
             }
+            foreach (var ms in row.Input.Manual)
+                sb.AppendLine(string.Format("  {0,8:0.00}  {1,-48} -> {2}   [extra line{3}]", ms.Area, Trunc(ms.Zone + ": " + ms.Description, 48), (_lib.Find(ms.MaterialId) ?? new AcousticMaterial { Name = "?" }).Name, ms.Deduct ? ", replaces model surface" : ""));
             if (r.Criteria != null)
             {
                 sb.AppendLine();
                 sb.AppendLine(string.Format("Criterion: {0}  {1}  ({2})", r.Criteria.Name, r.Criteria.RangeText(), r.Criteria.Basis));
+                if (r.Status == "Too dead" && r.AbsorptionChangeSabins < 0)
+                    sb.AppendLine(string.Format("To reach the lower limit remove about {0:0.0} m2 Sabins of mid-frequency absorption.", -r.AbsorptionChangeSabins));
                 if (r.AdditionalSabinsToMax > 0)
                     sb.AppendLine(string.Format("To reach the upper limit add about {0:0.0} m2 Sabins at mid frequencies (e.g. {1:0.0} m2 of a material with alpha 0.9, less the area it replaces).", r.AdditionalSabinsToMax, r.AdditionalSabinsToMax / 0.9));
             }

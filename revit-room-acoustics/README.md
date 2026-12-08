@@ -24,7 +24,7 @@ The riskiest parts to check first in Revit:
 - Scope: selected rooms, rooms in the active view, or all placed rooms.
 - Per room: volume and surface areas by bounding element, with the finish material read from the
   bounding face or the room-side layer of the wall, floor, ceiling or roof type.
-- Absorption library: 20 generic materials, octave bands 125 Hz to 4 kHz, in `%APPDATA%\RoomAcoustics\materials.csv`
+- Absorption library: 43 generic materials (the 20 add-in defaults plus the 23 from the RT_2928 / General RT Excel sheet), octave bands 125 Hz to 4 kHz, in `%APPDATA%\RoomAcoustics\materials.csv`
   (button "Edit materials"). Revit material names are matched by keyword; unmatched names fall back to
   a default by element category and are flagged. The "Material mapping" tab lets you override any name and
   the choice is remembered in `material_map.csv`.
@@ -36,6 +36,8 @@ The riskiest parts to check first in Revit:
 - Optional furnishings allowance as a percentage of floor area.
 - Simplified STI (IEC 60268-16 octave-band method, male speech weighting, no masking) from RT, distance and
   an optional SNR, plus critical distance. Screening only, not a substitute for measured STIPA.
+- Extra surfaces tab: type panels, glass, baffles, furniture or people that are not in the Revit model, per room, with zone (Floor/Wall/Ceiling/Object), material drop-down and area, as in the Excel RT sheet surface table. "Replaces model surface" takes the area out of the Revit surface of the same zone. Saved in `manual_surfaces.csv` so a re-analyse keeps them; included in the results, detail pane and breakdown CSV.
+- Absorption change column: how many m2 of mid-band absorption to add (+) or remove (-) to reach the nearest target limit, using the selected formula, like the Excel sheet.
 - Export: summary CSV (one row per room, RT per band) and breakdown CSV (area and absorption by material per room), UTF-8 with BOM for Excel.
 - Write-back: shared parameters on Rooms, fixed GUIDs, group "Room Acoustics":
   `AC_RoomType`, `AC_RT60_Mid_s`, `AC_RT60_Sabine_Mid_s`, `AC_RT60_Eyring_Mid_s`, `AC_RT60_Target`,

@@ -19,6 +19,7 @@ namespace RoomAcoustics.Revit
 
         public static string MaterialsPath { get { return Path.Combine(Dir, "materials.csv"); } }
         public static string CriteriaPath { get { return Path.Combine(Dir, "criteria.csv"); } }
+        public static string ManualPath { get { return Path.Combine(Dir, "manual_surfaces.csv"); } }
         public static string MapPath { get { return Path.Combine(Dir, "material_map.csv"); } }
 
         public static MaterialLibrary LoadLibrary()
