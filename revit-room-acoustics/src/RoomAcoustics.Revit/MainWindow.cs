@@ -11,6 +11,8 @@ using System.Windows.Media;
 using Autodesk.Revit.DB;
 using Autodesk.Revit.DB.Architecture;
 using Autodesk.Revit.UI;
+using TextBox = System.Windows.Controls.TextBox;
+using ComboBox = System.Windows.Controls.ComboBox;
 using Microsoft.Win32;
 using RoomAcoustics.Core;
 
