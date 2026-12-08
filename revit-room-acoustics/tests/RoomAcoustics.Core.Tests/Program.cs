@@ -145,6 +145,30 @@ static class Program
         Near(Sti.Compute(new double[7], new double[] { 1, 1, 1, 1, 1, 1, 1 }, 1, 2, null), 1.0, 1e-6, "STI of zero-RT system = 1.0");
         Check(Sti.Rating(0.8) == "Excellent" && Sti.Rating(0.5) == "Fair" && Sti.Rating(0.2) == "Bad", "STI rating bands");
 
+        // --- RT_2928 sheet regression: "library pos" tab with the sheet's own coefficients, no air, Sabine
+        var sh = MaterialLibrary.Default();
+        sh.Items.Add(new AcousticMaterial("s_floor", "Resilient floor", "Floor", new[] { .02, .03, .03, .03, .03, .02 }, ""));
+        sh.Items.Add(new AcousticMaterial("s_people", "People 20%", "Floor", new[] { .15, .19, .22, .39, .38, .30 }, ""));
+        sh.Items.Add(new AcousticMaterial("s_paint", "Emulsion paint", "Wall", new[] { .12, .10, .06, .05, .04, .04 }, ""));
+        sh.Items.Add(new AcousticMaterial("s_perf", "Perforated aluminium ceiling", "Ceiling", new[] { .30, .72, .90, .68, .73, .69 }, ""));
+        sh.Items.Add(new AcousticMaterial("s_gyp", "Gypsum board", "Ceiling", new[] { .29, .10, .06, .05, .04, .04 }, ""));
+        var sheetRoom = new RoomInput { Name = "library pos", Number = "x", Volume = 691.3, FloorArea = 172.825 };
+        Action<string, double, string> add = (lab, a, m) => sheetRoom.Surfaces.Add(new Surface { Label = lab, MaterialId = m, Area = a });
+        add("Floor", 138.26, "s_floor"); add("Floor people", 34.565, "s_people"); add("Wall", 213.2, "s_paint");
+        add("Ceiling perforated", 102.825, "s_perf"); add("Ceiling gypsum", 70.0, "s_gyp");
+        var sheetOpt = new CalcOptions { IncludeAir = false, Mid = MidDefinition.Mean500To2k };
+        var rb = Calculator.Analyse(sheetRoom, sh, crit, sheetOpt);
+        Near(rb.MidSabine, 1.0285, 0.002, "RT_2928 library tab mid 500-2k matches sheet (1.0285 s)");
+        Near(rb.Sabine[0], 1.314, 0.002, "RT_2928 library tab 125 Hz matches sheet (1.314 s)");
+        Near(Bands.Mid(rb.Sabine, MidDefinition.Mean500And1k), 0.5 * (rb.Sabine[2] + rb.Sabine[3]), 1e-12, "500+1k mid still available");
+        var neg = new RoomInput { Name = "neg", Number = "y", Volume = 76.8, FloorArea = 24 };
+        neg.Surfaces.Add(new Surface { Label = "Floor marble", MaterialId = "flat20", Area = -3.6 });
+        neg.Surfaces.Add(new Surface { Label = "Floor carpet", MaterialId = "flat20", Area = 16 });
+        neg.Surfaces.Add(new Surface { Label = "Walls", MaterialId = "flat20", Area = 64 });
+        var rn = Calculator.Analyse(neg, lib, crit, opt);
+        Check(rn.Warnings.Exists(w => w.StartsWith("Negative area")), "negative finish area is flagged");
+        Check(rn.Warnings.Exists(w => w.StartsWith("Floor finishes total")), "floor finishes not matching floor area are flagged");
+
         // --- Warnings
         var tiny = Shoebox(2, 2, 2.4, "flat20", "flat20", "flat20");
         Check(Calculator.Analyse(tiny, lib, crit, opt).Warnings.Count > 0, "small room warning");

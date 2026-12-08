@@ -3,6 +3,8 @@ using System;
 namespace RoomAcoustics.Core
 {
     /// <summary>Octave-band definitions used throughout the library.</summary>
+    public enum MidDefinition { Mean500And1k, Mean500To2k }
+
     public static class Bands
     {
         /// <summary>Octave band centres, Hz (125 Hz to 4 kHz).</summary>
@@ -32,10 +34,23 @@ namespace RoomAcoustics.Core
             return Centres[band] >= 1000 ? (Centres[band] / 1000) + "k" : Centres[band].ToString();
         }
 
+        public const int Idx2000 = 4;
+
         /// <summary>Mid-frequency value: arithmetic mean of the 500 Hz and 1 kHz bands.</summary>
         public static double Mid(double[] v)
         {
             return 0.5 * (v[Idx500] + v[Idx1000]);
+        }
+
+        /// <summary>Mid-frequency value: arithmetic mean of the 500 Hz, 1 kHz and 2 kHz bands.</summary>
+        public static double Mid3(double[] v)
+        {
+            return (v[Idx500] + v[Idx1000] + v[Idx2000]) / 3.0;
+        }
+
+        public static double Mid(double[] v, MidDefinition def)
+        {
+            return def == MidDefinition.Mean500To2k ? Mid3(v) : Mid(v);
         }
     }
 }

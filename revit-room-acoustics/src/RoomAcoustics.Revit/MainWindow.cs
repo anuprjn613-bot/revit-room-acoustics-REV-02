@@ -11,7 +11,13 @@ using System.Windows.Media;
 using Autodesk.Revit.DB;
 using Autodesk.Revit.DB.Architecture;
 using Autodesk.Revit.UI;
+using TextBox = System.Windows.Controls.TextBox;
+using ComboBox = System.Windows.Controls.ComboBox;
 using Microsoft.Win32;
+using Grid = System.Windows.Controls.Grid;
+using Binding = System.Windows.Data.Binding;
+using Control = System.Windows.Controls.Control;
+using Color = System.Windows.Media.Color;
 using RoomAcoustics.Core;
 
 namespace RoomAcoustics.Revit
@@ -59,6 +65,7 @@ namespace RoomAcoustics.Revit
         readonly TextBox _detail = new TextBox();
         readonly ComboBox _scope = new ComboBox();
         readonly ComboBox _formula = new ComboBox();
+        readonly ComboBox _mid = new ComboBox();
         readonly CheckBox _air = new CheckBox { Content = "Air absorption", IsChecked = true, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 0) };
         readonly TextBox _furn = new TextBox { Text = "0", Width = 40, Margin = new Thickness(4, 0, 0, 0) };
         readonly TextBox _dist = new TextBox { Text = "4", Width = 40, Margin = new Thickness(4, 0, 0, 0) };
@@ -93,6 +100,10 @@ namespace RoomAcoustics.Revit
             _formula.ItemsSource = new[] { "Sabine", "Eyring" };
             _formula.SelectedIndex = 0; _formula.Margin = new Thickness(4, 0, 0, 0); _formula.MinWidth = 80;
             bar.Children.Add(_formula);
+            bar.Children.Add(new TextBlock { Text = "Mid RT:", Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center });
+            _mid.ItemsSource = new[] { "500 + 1k Hz", "500, 1k, 2k Hz (RT sheet)" };
+            _mid.SelectedIndex = 0; _mid.Margin = new Thickness(4, 0, 0, 0); _mid.MinWidth = 150;
+            bar.Children.Add(_mid);
             bar.Children.Add(_air);
             bar.Children.Add(new TextBlock { Text = "Furnishings % of floor:", Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center });
             bar.Children.Add(_furn);
@@ -234,6 +245,7 @@ namespace RoomAcoustics.Revit
             {
                 IncludeAir = _air.IsChecked == true,
                 Formula = _formula.SelectedIndex == 1 ? Formula.Eyring : Formula.Sabine,
+                Mid = _mid.SelectedIndex == 1 ? MidDefinition.Mean500To2k : MidDefinition.Mean500And1k,
                 FurnishingsFraction = Math.Max(0, f) / 100.0,
                 SourceReceiverDistance = d > 0 ? d : 4.0
             };

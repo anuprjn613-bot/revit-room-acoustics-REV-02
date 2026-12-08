@@ -4,6 +4,7 @@ using System.Linq;
 using Autodesk.Revit.DB;
 using Autodesk.Revit.DB.Architecture;
 using RoomAcoustics.Core;
+using Surface = RoomAcoustics.Core.Surface;
 
 namespace RoomAcoustics.Revit
 {
