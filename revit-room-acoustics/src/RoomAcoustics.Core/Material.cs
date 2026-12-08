@@ -166,12 +166,37 @@ namespace RoomAcoustics.Core
             a("carpet_thin", "Carpet, thin, on concrete", "Floor", new[] { .02, .06, .14, .37, .60, .65 }, "carpet tile;carpet - thin;thin carpet");
             a("carpet_heavy", "Carpet, heavy, with underlay", "Floor", new[] { .08, .24, .57, .69, .71, .73 }, "carpet;rug;underlay");
             a("ceil_gypsum", "Gypsum board ceiling (suspended)", "Ceiling", new[] { .20, .15, .10, .08, .07, .07 }, "gypsum ceiling;plasterboard ceiling;gyp ceiling;ceiling board");
-            a("ceil_mineral", "Mineral fibre tile (suspended, NRC ~0.7)", "Ceiling", new[] { .50, .55, .65, .75, .80, .80 }, "acoustic ceiling;mineral fib;ceiling tile;act;acoustic tile;armstrong");
+            a("ceil_mineral", "Mineral fibre tile (suspended, NRC about 0.7)", "Ceiling", new[] { .50, .55, .65, .75, .80, .80 }, "acoustic ceiling;mineral fib;ceiling tile;act;acoustic tile;armstrong");
             a("ceil_perf_gyp", "Perforated gypsum ceiling + mineral wool", "Ceiling", new[] { .35, .55, .70, .70, .60, .45 }, "perforated;gyptone;rigitone;perf gyp");
             a("wall_absorber", "Fabric-wrapped absorptive wall panel 50 mm", "Wall", new[] { .15, .50, .90, 1.0, 1.0, .95 }, "acoustic panel;absorber;fabric panel;wall panel acoustic;mineral wool");
             a("curtain", "Heavy curtain, draped", "Wall", new[] { .07, .31, .49, .75, .70, .60 }, "curtain;drape;fabric");
             a("seating", "Audience seating, occupied (per m2 of seated area)", "Added", new[] { .60, .74, .88, .96, .93, .85 }, "seating;audience");
             a("furnishings", "Furnishings allowance (per m2 floor, soft furnishings)", "Added", new[] { .10, .20, .30, .35, .40, .40 }, "furnish;furniture");
+
+            // Added from the General RT sheet (values from the RT_2928 sheet). No keywords, so they never change automatic Revit-name matching: pick them in the manual lines.
+            a("rt_01", "Hard floor: resilient / porcelain marble / vinyl", "Floor", new[] { .02, .03, .03, .03, .03, .02 }, "");
+            a("rt_02", "Occupants, 20% of floor occupied (NRC 0.25)", "Floor", new[] { .15, .19, .22, .39, .38, .30 }, "");
+            a("rt_03", "Carpet / sport floor (NRC 0.25)", "Floor", new[] { .01, .04, .09, .22, .34, .42 }, "");
+            a("rt_04", "Emulsion paint on plaster / gypsum", "Wall", new[] { .12, .10, .06, .05, .04, .04 }, "");
+            a("rt_05", "Perforated aluminium metal ceiling (NRC 0.75)", "Ceiling", new[] { .30, .72, .90, .68, .73, .69 }, "");
+            a("rt_06", "Gypsum board / paint finish (125 Hz 0.29)", "Wall/Ceiling", new[] { .29, .10, .06, .05, .04, .04 }, "");
+            a("rt_07", "Gypsum board (125 Hz 0.20)", "Wall/Ceiling", new[] { .20, .15, .10, .05, .05, .05 }, "");
+            a("rt_08", "Acoustic fabric panel 50 mm (NRC 0.95; sheet value, 500 Hz above 1)", "Wall", new[] { .89, .89, 1.12, 1.05, 1.04, 1.04 }, "");
+            a("rt_09", "Tensile fabric (NRC 0.8)", "Wall/Ceiling", new[] { .65, .71, .82, .86, .76, .62 }, "");
+            a("rt_10", "Porcelain tiles / epoxy paint (hard glazed)", "Wall/Floor", new[] { .01, .01, .01, .01, .02, .02 }, "");
+            a("rt_11", "PVC wall padding", "Wall", new[] { .01, .01, .02, .02, .02, .02 }, "");
+            a("rt_12", "Marble", "Wall/Floor", new[] { .03, .04, .05, .05, .06, .06 }, "");
+            a("rt_13", "Paint / wallpaper", "Wall", new[] { .05, .05, .06, .07, .09, .08 }, "");
+            a("rt_14", "Wood / metal / glass finish (sheet generic set)", "Wall", new[] { .13, .11, .07, .08, .03, .02 }, "");
+            a("rt_15", "Solid wall with paint", "Wall", new[] { .01, .01, .02, .02, .02, .03 }, "");
+            a("rt_16", "Fabric curtain on glazing / door finish", "Window", new[] { .01, .04, .09, .15, .20, .25 }, "");
+            a("rt_17", "Microperforated wooden panel (NRC 0.55)", "Wall", new[] { .40, .90, .80, .50, .40, .30 }, "");
+            a("rt_18", "Wallpaper", "Wall", new[] { .15, .13, .07, .04, .08, .07 }, "");
+            a("rt_19", "Fabric padded panel (NRC 0.4)", "Wall", new[] { .05, .12, .35, .48, .38, .36 }, "");
+            a("rt_20", "Fabric padded panel (NRC 0.4, 125 Hz 0.10)", "Wall", new[] { .10, .12, .35, .48, .38, .36 }, "");
+            a("rt_21", "Fabric cushioned furniture", "Added", new[] { .19, .37, .56, .67, .61, .59 }, "");
+            a("rt_22", "Furniture, general", "Added", new[] { .01, .04, .09, .22, .23, .31 }, "");
+            a("rt_23", "Metal (sheet, 125 Hz 0.80)", "Wall", new[] { .80, .10, .06, .05, .04, .04 }, "");
             return l;
         }
     }

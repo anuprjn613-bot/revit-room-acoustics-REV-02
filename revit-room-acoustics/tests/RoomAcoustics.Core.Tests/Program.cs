@@ -169,6 +169,71 @@ static class Program
         Check(rn.Warnings.Exists(w => w.StartsWith("Negative area")), "negative finish area is flagged");
         Check(rn.Warnings.Exists(w => w.StartsWith("Floor finishes total")), "floor finishes not matching floor area are flagged");
 
+
+        // --- Library aligned with the General RT sheet
+        var lib44 = MaterialLibrary.Default();
+        Check(lib44.Items.Count == 43, "library has the 20 add-in + 23 RT_2928 materials (got " + lib44.Items.Count + ")");
+        var seen = new System.Collections.Generic.HashSet<string>();
+        bool uniq = true;
+        foreach (var m in lib44.Items) { if (!seen.Add(m.Name.ToLowerInvariant())) uniq = false; if (m.Name.IndexOfAny(new[] { '~', '*', '?' }) >= 0) uniq = false; }
+        Check(uniq, "material names unique ignoring case and free of ~ * ? (Excel MATCH rules)");
+        bool mm;
+        Check(lib44.Match("Marble", "x", out mm) == "rt_12" && mm, "sheet material found by exact name");
+        Check(lib44.Match("Gypsum Wall Board", "x", out mm) == "gypsum_wall", "new materials do not disturb Revit name matching");
+
+        // --- Manual surface lines (panels, baffles, furniture)
+        var mroom = Shoebox(10, 8, 3, "flat20", "flat20", "flat20");
+        foreach (var sf in mroom.Surfaces) sf.Zone = sf.Label == "Floor" ? "Floor" : (sf.Label == "Ceiling" ? "Ceiling" : "Wall");
+        var mopt = new CalcOptions { IncludeAir = false };
+        var m0 = Calculator.Analyse(mroom, lib, crit, mopt);
+        // Object line: adds absorption, not envelope (Eyring S unchanged)
+        mroom.Manual.Add(new ManualSurface { Zone = "Object", Description = "baffles", MaterialId = "wall_absorber", Area = 20 });
+        var m1 = Calculator.Analyse(mroom, lib, crit, mopt);
+        Near(m1.TotalArea, 268, 1e-9, "object line does not change envelope S");
+        Near(m1.AbsorptionSabins[2], m0.AbsorptionSabins[2] + 20 * 0.90, 1e-9, "object line adds area x alpha at 500 Hz");
+        Check(m1.Sabine[2] < m0.Sabine[2], "object line shortens RT");
+        // Wall panel that replaces 30 m2 of wall
+        mroom.Manual.Clear();
+        mroom.Manual.Add(new ManualSurface { Zone = "Wall", Description = "panel", MaterialId = "wall_absorber", Area = 30, Deduct = true });
+        var m2 = Calculator.Analyse(mroom, lib, crit, mopt);
+        Near(m2.TotalArea, 268, 1e-9, "replacing line keeps envelope area equal to the geometry");
+        Near(m2.AbsorptionSabins[2], 268 * 0.2 + 30 * (0.90 - 0.2), 1e-9, "replacing line swaps alpha on the deducted area");
+        // Same line without Replace adds to the envelope (double counts, as typing it gross would in the sheet)
+        mroom.Manual[0].Deduct = false;
+        Near(Calculator.Analyse(mroom, lib, crit, mopt).TotalArea, 298, 1e-9, "non-replacing wall line adds to envelope");
+        // Deduct larger than the zone warns
+        mroom.Manual[0].Deduct = true; mroom.Manual[0].Area = 500;
+        Check(Calculator.Analyse(mroom, lib, crit, mopt).Warnings.Exists(w => w.Contains("larger than the wall area")), "oversize replacing line warns");
+        // Unknown material id is warned, not crashed
+        mroom.Manual[0].MaterialId = "nope"; mroom.Manual[0].Area = 5; mroom.Manual[0].Deduct = false;
+        Check(Calculator.Analyse(mroom, lib, crit, mopt).Warnings.Exists(w => w.Contains("Unknown material")), "unknown material on manual line warns");
+        // CSV round trip
+        string manPath = System.IO.Path.GetTempFileName();
+        ManualSurface.Save(manPath, new[] { new ManualSurface { RoomKey = "R,1", Zone = "Ceiling", Description = "cloud \"A\"", MaterialId = "rt_05", Area = 12.5, Deduct = true } });
+        var back = ManualSurface.Load(manPath);
+        Check(back.Count == 1 && back[0].RoomKey == "R,1" && back[0].Zone == "Ceiling" && back[0].Description == "cloud \"A\"" && back[0].MaterialId == "rt_05" && back[0].Deduct, "manual lines CSV round trip");
+        Near(back[0].Area, 12.5, 1e-9, "manual line area round trip");
+
+        // --- Absorption change (+add / -remove), sheet style
+        var liveRoom = Shoebox(10, 8, 3, "flat20", "flat20", "flat20"); liveRoom.RoomTypeKey = "guestroom";
+        var rl = Calculator.Analyse(liveRoom, lib, crit, mopt);
+        Check(rl.Status == "Too live" && rl.AbsorptionChangeSabins > 0, "too live gives a positive absorption change");
+        Near(rl.AbsorptionChangeSabins, rl.AdditionalSabinsToMax, 1e-9, "Sabine absorption change equals the legacy extra-to-max figure");
+        // Adding exactly that absorption (as an object at alpha 1) brings Sabine mid RT to the limit
+        var fix = Shoebox(10, 8, 3, "flat20", "flat20", "flat20"); fix.RoomTypeKey = "guestroom";
+        lib.Items.Add(new AcousticMaterial("full", "Full absorber", "Added", new[] { 1.0, 1.0, 1.0, 1.0, 1.0, 1.0 }, ""));
+        fix.Manual.Add(new ManualSurface { Zone = "Object", Description = "fix", MaterialId = "full", Area = rl.AbsorptionChangeSabins });
+        Near(Calculator.Analyse(fix, lib, crit, mopt).MidSabine, 0.6, 0.002, "adding the suggested absorption lands on the upper limit");
+        var dead2 = Shoebox(10, 8, 3, "flat20", "flat20", "flat20"); dead2.RoomTypeKey = "guestroom";
+        foreach (var sf in dead2.Surfaces) sf.MaterialId = "full";
+        var rd = Calculator.Analyse(dead2, lib, crit, mopt);
+        Check(rd.Status == "Too dead" && rd.AbsorptionChangeSabins < 0, "too dead gives a negative absorption change");
+        var passRoom = Shoebox(10, 8, 3, "flat20", "flat20", "flat20"); passRoom.RoomTypeKey = "gym";
+        Near(Calculator.Analyse(passRoom, lib, crit, mopt).AbsorptionChangeSabins, 0, 1e-12, "passing room needs no change");
+        var eyOpt = new CalcOptions { IncludeAir = false, Formula = Formula.Eyring };
+        var re = Calculator.Analyse(liveRoom, lib, crit, eyOpt);
+        Check(re.AbsorptionChangeSabins > 0, "Eyring sizing also positive for a liveRoom room");
+
         // --- Warnings
         var tiny = Shoebox(2, 2, 2.4, "flat20", "flat20", "flat20");
         Check(Calculator.Analyse(tiny, lib, crit, opt).Warnings.Count > 0, "small room warning");
