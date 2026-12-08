@@ -1,0 +1,411 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>RT sheet room simulations</title>
+<meta name="claude:search" content="Interactive ray-tracing room simulation for the 13 rooms in the CALCULATION RT_2928 reverberation time sheet: room selector, finishes per surface, 3D and plan view, decay curve, simulated RT versus Sabine and Eyring and the room target. Simplified box model.">
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#eef0f2;font:14px/1.5 "Segoe UI",system-ui,sans-serif;color:#1d1d1d;padding:16px}
+.w{max-width:1320px;margin:0 auto}h1{font-size:19px;margin:0 0 2px}h2{font-size:15px;margin:0 0 8px}h3{font-size:13px;margin:10px 0 4px;color:#444}
+.sub{color:#555;margin-bottom:10px;font-size:13px}
+.warn{background:#fff6dd;border:1px solid #ecd48a;border-radius:6px;padding:8px 12px;font-size:12.5px;margin-bottom:12px}
+.flag{background:#fdecea;border:1px solid #efb4ae;border-radius:6px;padding:8px 12px;font-size:12.5px;margin-bottom:10px}
+.info{background:#eaf2fb;border:1px solid #b9d0ee;border-radius:6px;padding:8px 12px;font-size:12.5px;margin-bottom:10px}
+.card{background:#fff;border:1px solid #d3d6d9;border-radius:6px;padding:12px 14px;margin-bottom:12px}
+.grid{display:grid;grid-template-columns:340px 1fr;gap:12px;align-items:start}
+@media(max-width:960px){.grid{grid-template-columns:1fr}}
+.views{display:grid;grid-template-columns:3fr 2fr;gap:12px}
+@media(max-width:900px){.views{grid-template-columns:1fr}}
+canvas{width:100%;display:block;background:#fafbfc;border:1px solid #e1e4e6;border-radius:4px;touch-action:none}
+label{display:block;font-size:12px;color:#555;margin-top:7px}
+select,input[type=number]{font:inherit;width:100%;padding:3px 4px;border:1px solid #c9ccd0;border-radius:3px;background:#fff}
+input[type=range]{width:100%;margin:0}
+.r2{display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px}
+.sl{display:flex;justify-content:space-between;font-size:12px;color:#555}.sl b{color:#1d1d1d;font-weight:600}
+button{font:inherit;font-size:12.5px;padding:4px 10px;border:1px solid #b8bcc1;background:#f4f5f6;border-radius:4px;cursor:pointer}
+button:hover{background:#e9ebed}button.on{background:#dfe9f7;border-color:#7d9bcf}
+.bar{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0}
+.row{display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));gap:8px;margin-bottom:10px}
+.kv{background:#f6f7f8;border-radius:4px;padding:6px 10px}.kv b{display:block;font-size:19px}.kv span{font-size:12px;color:#666}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}th,td{padding:4px 8px;border-bottom:1px solid #e6e6e6;text-align:right;white-space:nowrap}
+th:first-child,td:first-child{text-align:left}th{background:#f0f2f3;font-weight:600}
+.sc{overflow-x:auto}.pass{color:#1b7a43}.bad{color:#b3261e}.mid{color:#a86400}
+.src{font-size:12px;color:#666}.leg{font-size:12px;color:#555;margin-top:4px}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;vertical-align:middle;margin:0 3px 0 8px}
+.charts{display:grid;grid-template-columns:1fr 1fr;gap:12px}@media(max-width:900px){.charts{grid-template-columns:1fr}}
+code{background:#f0f2f3;padding:1px 5px;border-radius:3px}
+.frow{display:grid;grid-template-columns:1fr 64px;gap:6px;align-items:end}
+.fg{font-size:12px;font-weight:600;color:#333;margin:10px 0 0;display:flex;justify-content:space-between}
+.sw{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:4px;vertical-align:middle;border:1px solid #0003}
+.tag{font-size:11px;color:#8a5a00;background:#fff1cc;border-radius:3px;padding:0 4px;margin-left:4px}
+</style></head><body><div class="w">
+<h1>RT sheet room simulations: CALCULATION RT_2928</h1>
+<div class="sub">Pick a room from your reverberation time sheet. Its volume, finishes and areas load from the reviewed (corrected) sheet. The page compares the sheet's statistical RT with a ray-traced simulation and the room's target, and lets you swap finishes.</div>
+<div class="warn"><b>Simplified simulation, not a measurement or a compliance calculation.</b> The sheet gives each room's volume, finishes and areas but not its plan shape. Every room is therefore approximated as a <b>rectangular box with the same volume and floor area</b> (height = volume ÷ floor area; the length to width ratio is an assumption you can change). Sound sources and receivers are omnidirectional, there is no furniture, and reflections are a mix of mirror and diffuse. Finish absorption coefficients are the ones typed in the sheet. Where the box does not match the sheet, the room is flagged below.</div>
+
+<div class="grid">
+<div>
+ <div class="card"><h2>Room</h2>
+  <label>Room (sheet tab)</label><select id="room"></select>
+  <div id="rinfo" style="margin-top:8px"></div>
+  <div class="r2" style="margin-top:4px"><div><label>Length m</label><input type="number" id="L" disabled></div><div><label>Width m</label><input type="number" id="W" disabled></div><div><label>Height m</label><input type="number" id="H" disabled></div></div>
+  <label>Plan shape: length ÷ width (assumed)</label><input type="number" id="asp" value="1.5" min="1" max="12" step=".25">
+  <h3>Finishes (sheet rows, corrected)</h3><div id="fin"></div>
+  <div class="bar"><button id="reset">Reset to sheet finishes</button></div>
+  <div class="src">Change the finish to try an alternative, or edit an area. Areas are the sheet's, not recalculated from the box.</div>
+ </div>
+ <div class="card"><h2>Source and receiver</h2>
+  <div class="sl"><span>Source (speaker) x</span><b id="vsx"></b></div><input type="range" id="sx" min="0.2" max="7.8" step=".1">
+  <div class="sl"><span>Source y</span><b id="vsy"></b></div><input type="range" id="sy" min="0.2" max="3.8" step=".1">
+  <div class="sl"><span>Source height z</span><b id="vsz"></b></div><input type="range" id="sz" min="0.2" max="2.8" step=".1">
+  <div class="sl" style="margin-top:8px"><span>Receiver (listener) x</span><b id="vrx"></b></div><input type="range" id="rx" min="0.2" max="7.8" step=".1">
+  <div class="sl"><span>Receiver y</span><b id="vry"></b></div><input type="range" id="ry" min="0.2" max="3.8" step=".1">
+  <div class="sl"><span>Receiver height z</span><b id="vrz"></b></div><input type="range" id="rz" min="0.2" max="2.8" step=".1">
+  <div class="src">You can also drag the red and blue markers in the plan view.</div>
+ </div>
+ <div class="card"><h2>Simulation and target</h2>
+  <label>Rays</label><select id="nr"><option value="3000">3,000 (fast)</option><option value="8000" selected>8,000</option><option value="25000">25,000 (smooth)</option></select>
+  <div class="sl" style="margin-top:8px"><span>Diffuse (scattered) reflections</span><b id="vsc"></b></div><input type="range" id="sc" min="0" max="100" value="30">
+  <label>Octave band for animation and decay curve</label><select id="bd"></select>
+  <div class="sl" style="margin-top:8px"><span>Animation slow-down</span><b id="vsp"></b></div><input type="range" id="sp" min="1" max="60" value="25">
+  <div class="bar"><button id="play" class="on">Pause</button><button id="seed">New random seed</button></div>
+  <label>Mid RT is the mean of</label><select id="mid"><option value="3" selected>500, 1k and 2k Hz (as the sheet)</option><option value="2">500 Hz and 1 kHz</option></select>
+  <label>Target mid RT, s (from the sheet; low to high)</label><div class="r2" style="grid-template-columns:1fr 1fr"><input type="number" id="tlo" value="0" step=".05" min="0"><input type="number" id="thi" value="1" step=".05" min="0.1"></div>
+  <div class="src" id="ttxt"></div>
+ </div>
+</div>
+
+<div>
+ <div class="card"><h2 id="ttl">Room view</h2>
+  <div class="views"><div><canvas id="c3" height="380"></canvas><div class="leg">3D view: drag to rotate, scroll to zoom. Lines show the paths of sample rays; brightness shows the energy left in the selected band. Surface shading follows each surface's mean absorption: grey is reflective, green is absorptive.<span class="dot" style="background:#d33"></span>source<span class="dot" style="background:#2563c9"></span>receiver</div></div>
+  <div><canvas id="cp" height="380"></canvas><div class="leg">Plan view (looking down). Drag the markers.</div></div></div>
+ </div>
+ <div class="card"><h2>Result</h2>
+  <div class="row"><div class="kv"><span>Mid RT, sheet as issued</span><b id="kOrig"></b><span id="kOrigS"></span></div><div class="kv"><span>Mid RT, Sabine (sheet method)</span><b id="kSab"></b><span id="kSabS"></span></div><div class="kv"><span>Mid RT, Eyring + air</span><b id="kEyr"></b><span id="kEyrS"></span></div><div class="kv"><span>Mid RT, simulated (T20)</span><b id="kSim"></b><span id="kSimS"></span></div><div class="kv"><span>Source to receiver</span><b id="kD"></b></div></div>
+  <div class="charts"><div><h3>Energy decay curve (Schroeder), selected band</h3><canvas id="cd" height="260"></canvas><div class="leg">Blue: simulated decay. Grey: reflections arriving at the receiver (echogram). Dashed: straight decay lines for Sabine (sheet areas, no air) and Eyring + air (box surfaces, which is what the simulation solves).</div></div>
+  <div><h3>Reverberation time per octave band</h3><canvas id="cb" height="260"></canvas><div class="leg">Shaded band is the target range, applied to the bands in the chosen mid RT.</div></div></div>
+  <div class="sc" style="margin-top:10px"><table id="tb"></table></div>
+  <div id="fix" style="margin-top:8px"></div>
+ </div>
+</div></div>
+
+<script>
+const ROOMS=[{"tab": "library pos", "V": 691.3, "target": "<= 1", "sheetRT": 1.029, "sheetStatus": "Comply", "sheetTotal": 1.092, "fix": "RT 500-2k = 1.029 s printed \"Comply\" against <1.0 s (total 1.092 s also above 1.0). Treatment: Status recomputed: Not comply with Sabine, no air. With air + Eyring it is 0.90 s and complies.", "asp": 1.5, "rows": [{"g": "f", "m": "Resilient Floor", "a": 138.26, "al": [0.02, 0.03, 0.03, 0.03, 0.03, 0.02], "note": null}, {"g": "f", "m": "20% people occupied NRC=0.25", "a": 34.565, "al": [0.15, 0.19, 0.22, 0.39, 0.38, 0.3], "note": null}, {"g": "w", "m": "Emulsion Paint", "a": 213.2, "al": [0.12, 0.1, 0.06, 0.05, 0.04, 0.04], "note": null}, {"g": "c", "m": "Perforated aluminium metal ceiling,NRC=0.75", "a": 102.825, "al": [0.3, 0.72, 0.9, 0.68, 0.73, 0.69], "note": null}, {"g": "c", "m": "Gypsum board along the perimeter", "a": 70, "al": [0.29, 0.1, 0.06, 0.05, 0.04, 0.04], "note": null}]}, {"tab": "Courtyard Post", "V": 20150, "target": "<= 1.5", "sheetRT": 1.44, "sheetStatus": "Comply", "sheetTotal": 1.529, "fix": null, "asp": 1.5, "rows": [{"g": "f", "m": "Special Sport Floor", "a": 1040, "al": [0.01, 0.04, 0.09, 0.22, 0.34, 0.42], "note": null}, {"g": "f", "m": "20% people occupied A=0.25", "a": 260, "al": [0.15, 0.19, 0.22, 0.39, 0.38, 0.3], "note": null}, {"g": "w", "m": "50mm thick LBI fabric panel", "a": 753.92, "al": [0.89, 0.89, 1.12, 1.05, 1.04, 1.04], "note": null}, {"g": "w", "m": "Paint Finish", "a": 1602.08, "al": [0.29, 0.1, 0.06, 0.05, 0.04, 0.04], "note": null}, {"g": "c", "m": "Tensile Fabric NRC=0.8", "a": 1300, "al": [0.65, 0.71, 0.82, 0.86, 0.76, 0.62], "note": null}]}, {"tab": "canteen", "V": 938.4, "target": "<= 1", "sheetRT": 0.82, "sheetStatus": "Comply", "sheetTotal": 0.971, "fix": "Only the perforated metal ceiling (186.5 m2) is counted; the 204.5 m2 gypsum perimeter ceiling is omitted. Treatment: Fixed. Wall lines total 288 m2 against 192 m2 (2 x (23+17) x 2.4). Sheet header also lists H2 = 1.2 m with no use. Treatment: Not changed. Please confirm the PVC padding area.", "asp": 1.5, "rows": [{"g": "f", "m": "Porcelain Tiles", "a": 312.8, "al": [0.01, 0.01, 0.01, 0.01, 0.02, 0.02], "note": null}, {"g": "f", "m": "20% people occupied A=0.25", "a": 78.2, "al": [0.15, 0.19, 0.22, 0.39, 0.38, 0.3], "note": null}, {"g": "w", "m": "50mm thick LBI fabric panel", "a": 0, "al": [0.89, 0.89, 1.12, 1.05, 1.04, 1.04], "note": null}, {"g": "w", "m": "Emulsion paint", "a": 192, "al": [0.12, 0.1, 0.06, 0.05, 0.04, 0.04], "note": null}, {"g": "w", "m": "PVC -Wall padding", "a": 96, "al": [0.01, 0.01, 0.02, 0.02, 0.02, 0.02], "note": null}, {"g": "c", "m": "Perforated aluminum metal ceiling,NRC=0.75", "a": 186.53, "al": [0.3, 0.72, 0.9, 0.68, 0.73, 0.69], "note": null}, {"g": "c", "m": "Gypsum board along the perimeter", "a": 204.47, "al": [0.29, 0.1, 0.06, 0.05, 0.04, 0.04], "note": "omitted by sheet formula"}]}, {"tab": "MAIN HALL-PRE", "V": 2068.5, "target": "1-1.2", "sheetRT": 3.16, "sheetStatus": "Not Comply", "sheetTotal": 3.065, "fix": "Only the 498.8 m2 \"Paint/Wallpaper\" line is counted. Wood (55), paint (80.1) and glass (69) rows are listed but ignored; the listed rows total 702.9 m2 against 498.8 m2 of wall. Treatment: Wood/paint/glass carved out of the paint/wallpaper area (294.7 m2). Assumption.", "asp": 1.5, "rows": [{"g": "f", "m": "Marble", "a": 315.2, "al": [0.03, 0.04, 0.05, 0.05, 0.06, 0.06], "note": null}, {"g": "f", "m": "20% people occupied NRC=0.25", "a": 78.8, "al": [0.15, 0.19, 0.22, 0.39, 0.38, 0.3], "note": null}, {"g": "w", "m": "Paint/Wallpaper", "a": 294.65, "al": [0.05, 0.05, 0.06, 0.07, 0.09, 0.08], "note": null}, {"g": "w", "m": "Wood", "a": 55, "al": [0.2, 0.1, 0.06, 0.05, 0.04, 0.04], "note": "omitted by sheet formula"}, {"g": "w", "m": "Paint", "a": 80.1, "al": [0.29, 0.1, 0.06, 0.05, 0.04, 0.04], "note": "omitted by sheet formula"}, {"g": "w", "m": "Glass", "a": 69, "al": [0.13, 0.11, 0.07, 0.08, 0.03, 0.02], "note": "omitted by sheet formula"}, {"g": "c", "m": "Gypsum", "a": 394, "al": [0.2, 0.15, 0.1, 0.05, 0.05, 0.05], "note": null}]}, {"tab": "Training-Pre 1", "V": 558, "target": "0.8-1", "sheetRT": 2.756, "sheetStatus": "Not Comply", "sheetTotal": 2.492, "fix": null, "asp": 1.5, "rows": [{"g": "f", "m": "Epoxy Paint", "a": 111.6, "al": [0.01, 0.01, 0.02, 0.02, 0.02, 0.03], "note": null}, {"g": "f", "m": "20% people occupied NRC=0.25", "a": 27.9, "al": [0.15, 0.19, 0.22, 0.39, 0.38, 0.3], "note": null}, {"g": "w", "m": "Solid wall with Paint", "a": 89.4, "al": [0.01, 0.01, 0.02, 0.02, 0.02, 0.03], "note": null}, {"g": "w", "m": "Glass", "a": 105, "al": [0.35, 0.25, 0.18, 0.12, 0.07, 0.04], "note": null}, {"g": "c", "m": "Suspended ceiling with Tiles", "a": 139.5, "al": [0.29, 0.1, 0.06, 0.05, 0.04, 0.04], "note": null}]}, {"tab": "Training-Post 2", "V": 558, "target": "0.8-1", "sheetRT": 0.977, "sheetStatus": "Comply", "sheetTotal": 0.94, "fix": null, "asp": 1.5, "rows": [{"g": "f", "m": "Epoxy Paint", "a": 111.6, "al": [0.01, 0.01, 0.02, 0.02, 0.02, 0.03], "note": null}, {"g": "f", "m": "20% people occupied NRC=0.25", "a": 27.9, "al": [0.15, 0.19, 0.22, 0.39, 0.38, 0.3], "note": null}, {"g": "w", "m": "Solid wall with Paint", "a": 33.078, "al": [0.01, 0.01, 0.02, 0.02, 0.02, 0.03], "note": null}, {"g": "w", "m": "50mm thick Acoustic wall panels with 0.95 NRC", "a": 56.322, "al": [0.89, 0.89, 1.12, 1.05, 1.04, 1.04], "note": null}, {"g": "w", "m": "Glass", "a": 105, "al": [0.35, 0.25, 0.18, 0.12, 0.07, 0.04], "note": null}, {"g": "c", "m": "Suspended ceiling with gypsum tiles", "a": 139.5, "al": [0.29, 0.1, 0.06, 0.05, 0.04, 0.04], "note": null}]}, {"tab": "SPORTS BAR-POST 2", "V": 704, "target": "<= 1.3", "sheetRT": 1.431, "sheetStatus": "Not Comply", "sheetTotal": 1.383, "fix": "Wall lines total 202.6 m2 against 299.2 m2 (perimeter 68 x 4.4). Marble finish, bamboo and mirror rows are blank. Treatment: Missing area assigned to marble finish. Please confirm what it is.", "asp": 1.5, "rows": [{"g": "f", "m": "Fabric cushioned Furnitures", "a": 16, "al": [0.19, 0.37, 0.56, 0.67, 0.61, 0.59], "note": null}, {"g": "f", "m": "20% people occupied NRC=0.25", "a": 32, "al": [0.15, 0.19, 0.22, 0.39, 0.38, 0.3], "note": null}, {"g": "f", "m": "Epoxy Paint", "a": 112, "al": [0.01, 0.01, 0.01, 0.01, 0.02, 0.02], "note": null}, {"g": "w", "m": "Glass with Curtains", "a": 55, "al": [0.01, 0.04, 0.09, 0.15, 0.2, 0.25], "note": null}, {"g": "w", "m": "Microperforated wooden panels NRC 0.55", "a": 43.6, "al": [0.4, 0.9, 0.8, 0.5, 0.4, 0.3], "note": null}, {"g": "w", "m": "Microperforated wooden panels NRC 0.55", "a": 23, "al": [0.4, 0.9, 0.8, 0.5, 0.4, 0.3], "note": null}, {"g": "w", "m": "Back painted glass finish", "a": 81, "al": [0.29, 0.1, 0.06, 0.05, 0.04, 0.04], "note": null}, {"g": "w", "m": "Marble finish", "a": 96.6, "al": [0.29, 0.1, 0.06, 0.05, 0.04, 0.04], "note": "area was blank"}, {"g": "c", "m": "Metal Plate", "a": 19, "al": [0.13, 0.11, 0.07, 0.08, 0.03, 0.02], "note": null}, {"g": "c", "m": "Gypsum", "a": 141, "al": [0.29, 0.1, 0.06, 0.05, 0.04, 0.04], "note": null}]}, {"tab": "Ballroom (2)", "V": 2085, "target": "1-1.2", "sheetRT": 1.196, "sheetStatus": "Comply", "sheetTotal": 1.194, "fix": null, "asp": 1.5, "rows": [{"g": "f", "m": "Carpet,NRC=0.25", "a": 328.8, "al": [0.01, 0.04, 0.09, 0.22, 0.34, 0.42], "note": null}, {"g": "f", "m": "Fabric cushioned Furnitures", "a": 4.8, "al": [0.19, 0.37, 0.56, 0.67, 0.61, 0.59], "note": null}, {"g": "f", "m": "20% people occupied NRC=0.25", "a": 83.4, "al": [0.15, 0.19, 0.22, 0.39, 0.38, 0.3], "note": null}, {"g": "w", "m": "Glass finish", "a": 108, "al": [0.13, 0.11, 0.07, 0.08, 0.03, 0.02], "note": null}, {"g": "w", "m": "Door finish", "a": 5, "al": [0.01, 0.04, 0.09, 0.15, 0.2, 0.25], "note": null}, {"g": "w", "m": "Gypsum finish", "a": 147.16, "al": [0.29, 0.1, 0.06, 0.05, 0.04, 0.04], "note": null}, {"g": "w", "m": "Metal finish", "a": 19, "al": [0.13, 0.11, 0.07, 0.08, 0.03, 0.02], "note": null}, {"g": "w", "m": "50mm thick LBI acoustic fabric panel", "a": 135.84, "al": [0.89, 0.89, 1.12, 1.05, 1.04, 1.04], "note": null}, {"g": "c", "m": "Gypsum finish", "a": 417, "al": [0.29, 0.1, 0.06, 0.05, 0.04, 0.04], "note": null}]}, {"tab": "Living-Post 2", "V": 100.75, "target": "<= 0.7", "sheetRT": 0.534, "sheetStatus": "Comply", "sheetTotal": 0.594, "fix": null, "asp": 1.5, "rows": [{"g": "f", "m": "20% people occupied NRC=0.25", "a": 6.5, "al": [0.15, 0.19, 0.22, 0.39, 0.38, 0.3], "note": null}, {"g": "f", "m": "Entire floor with Carpet,NRC=0.25", "a": 16, "al": [0.01, 0.04, 0.09, 0.22, 0.34, 0.42], "note": null}, {"g": "f", "m": "Fabric cushioned Furnitures", "a": 3.2, "al": [0.19, 0.37, 0.56, 0.67, 0.61, 0.59], "note": null}, {"g": "f", "m": "Porcelain Marble", "a": 6.8, "al": [0.02, 0.03, 0.03, 0.03, 0.03, 0.02], "note": null}, {"g": "w", "m": "Wooden panels with Infill NRC=0.85", "a": 7, "al": [0.89, 0.89, 1.12, 1.05, 1.04, 1.04], "note": null}, {"g": "w", "m": "Fabric curtain on Glazing", "a": 13, "al": [0.01, 0.04, 0.09, 0.15, 0.2, 0.25], "note": null}, {"g": "w", "m": "Gypsum finish", "a": 14.65, "al": [0.29, 0.1, 0.06, 0.05, 0.04, 0.04], "note": null}, {"g": "w", "m": "Wallpaper", "a": 8.7, "al": [0.15, 0.13, 0.07, 0.04, 0.08, 0.07], "note": null}, {"g": "w", "m": "Door finish", "a": 4.84, "al": [0.01, 0.04, 0.09, 0.15, 0.2, 0.25], "note": null}, {"g": "w", "m": "Fabric padded panel NRC 0.4 (replaces emulsion paint)", "a": 24.58, "al": [0.1, 0.12, 0.35, 0.48, 0.38, 0.36], "note": null}, {"g": "c", "m": "Gypsum Board", "a": 32.5, "al": [0.29, 0.1, 0.06, 0.05, 0.04, 0.04], "note": null}]}, {"tab": "Bedroom-Post (2)", "V": 76.8, "target": "<= 0.7", "sheetRT": 0.695, "sheetStatus": "Comply", "sheetTotal": 0.814, "fix": "Floor lines total 32 m2 on a 24 m2 floor (carpet 24 + furniture 3.2 + people 4.8). Wall lines total 57.6 m2 against 64 m2 (perimeter 20 x 3.2). Treatment: Carpet reduced to 16 m2, 6.4 m2 shortfall added to emulsion paint.", "asp": 1.5, "rows": [{"g": "f", "m": "20% people occupied NRC=0.25", "a": 4.8, "al": [0.15, 0.19, 0.22, 0.39, 0.38, 0.3], "note": null}, {"g": "f", "m": "Carpet,NRC=0.25", "a": 16, "al": [0.01, 0.04, 0.09, 0.22, 0.34, 0.42], "note": null}, {"g": "f", "m": "Furnitures", "a": 3.2, "al": [0.01, 0.04, 0.09, 0.22, 0.23, 0.31], "note": null}, {"g": "w", "m": "Fabric curtain on glazing", "a": 12.8, "al": [0.01, 0.04, 0.09, 0.15, 0.2, 0.25], "note": null}, {"g": "w", "m": "Emulsion Paint", "a": 34.56, "al": [0.12, 0.1, 0.06, 0.05, 0.04, 0.04], "note": null}, {"g": "w", "m": "Fabric padded panel NRC 0.4", "a": 16.64, "al": [0.05, 0.12, 0.35, 0.48, 0.38, 0.36], "note": null}, {"g": "c", "m": "Gypsum Board", "a": 24, "al": [0.29, 0.1, 0.06, 0.05, 0.04, 0.04], "note": null}]}, {"tab": "Bedroom-Post", "V": 76.8, "target": "<= 0.7", "sheetRT": 0.649, "sheetStatus": "Comply", "sheetTotal": 0.646, "fix": "Porcelain marble area is negative (-3.6 m2) and floor lines total 22 m2 on a 24 m2 floor. Furniture and people (9.6 m2) overlap the carpet. Treatment: Marble 8.0, exposed carpet 6.4, furniture 4.8, people 4.8 (= 24 m2).", "asp": 1.5, "rows": [{"g": "f", "m": "Porcelain Marble", "a": 8, "al": [0.02, 0.03, 0.03, 0.03, 0.03, 0.02], "note": null}, {"g": "f", "m": "20% people occupied NRC=0.25", "a": 4.8, "al": [0.15, 0.19, 0.22, 0.39, 0.38, 0.3], "note": null}, {"g": "f", "m": "Carpet,NRC=0.25", "a": 6.4, "al": [0.01, 0.04, 0.09, 0.22, 0.34, 0.42], "note": null}, {"g": "f", "m": "Furnitures", "a": 4.8, "al": [0.01, 0.04, 0.09, 0.22, 0.23, 0.31], "note": null}, {"g": "w", "m": "Fabric curtain on glazing", "a": 12.8, "al": [0.01, 0.04, 0.09, 0.15, 0.2, 0.25], "note": null}, {"g": "w", "m": "Emulsion Paint", "a": 43.52, "al": [0.12, 0.1, 0.06, 0.05, 0.04, 0.04], "note": null}, {"g": "w", "m": "Wooden perforated panels with Infill NRC=0.85", "a": 7.68, "al": [0.89, 0.89, 1.12, 1.05, 1.04, 1.04], "note": null}, {"g": "c", "m": "Gypsum Board", "a": 24, "al": [0.29, 0.1, 0.06, 0.05, 0.04, 0.04], "note": null}]}, {"tab": "Bedroom-post-3 (2)", "V": 65.1, "target": "<= 0.7", "sheetRT": 1.055, "sheetStatus": "Comply", "sheetTotal": 0.993, "fix": "Formula points at the FLOOR rows (17-20) instead of the wall rows (24-28). The other five bands are correct. Treatment: Fixed (recomputed from wall rows). Wooden perforated panel row has no area (note says 12.5 m2) and the door row (5.5 m2) is outside the wall formula. Result 1.055 s is printed as \"Comply\" against a <0.7 s target. Treatment: Panel 12.5 m2 replaces the 12.5 m2 gypsum, door added, 4.5 m2 shortfall to paint. Corrected RT 0.45 s. Assumption, please confirm.", "asp": 1.5, "rows": [{"g": "f", "m": "Porcelain Marble", "a": 6.6, "al": [0.02, 0.03, 0.03, 0.03, 0.03, 0.02], "note": null}, {"g": "f", "m": "20% people occupied NRC=0.25", "a": 4.2, "al": [0.15, 0.19, 0.22, 0.39, 0.38, 0.3], "note": null}, {"g": "f", "m": "Carpet,NRC=0.25", "a": 7, "al": [0.01, 0.04, 0.09, 0.22, 0.34, 0.42], "note": null}, {"g": "f", "m": "Fabric cushioned Furnitures", "a": 3.2, "al": [0.19, 0.37, 0.56, 0.67, 0.61, 0.59], "note": null}, {"g": "w", "m": "Metal", "a": 1.3, "al": [0.8, 0.1, 0.06, 0.05, 0.04, 0.04], "note": null}, {"g": "w", "m": "Wallpaper", "a": 5.5, "al": [0.15, 0.13, 0.07, 0.04, 0.08, 0.07], "note": null}, {"g": "w", "m": "Fabric curtain on glazing", "a": 9.2, "al": [0.01, 0.04, 0.09, 0.15, 0.2, 0.25], "note": null}, {"g": "w", "m": "Emulsion Paint", "a": 24, "al": [0.12, 0.1, 0.06, 0.05, 0.04, 0.04], "note": null}, {"g": "w", "m": "Wooden panels with infill NRC 0.85", "a": 12.5, "al": [0.89, 0.89, 1.12, 1.05, 1.04, 1.04], "note": "area was blank"}, {"g": "w", "m": "Door finish", "a": 5.5, "al": [0.01, 0.04, 0.09, 0.15, 0.2, 0.25], "note": "omitted by sheet formula"}, {"g": "c", "m": "Gypsum Board", "a": 21, "al": [0.29, 0.1, 0.06, 0.05, 0.04, 0.04], "note": null}]}, {"tab": "corridor-without", "V": 172.5, "target": "<= 0.7", "sheetRT": 0.5, "sheetStatus": "(blank)", "sheetTotal": 0.477, "fix": "Ceiling formula uses the WALL rows (wallpaper, door, tiles, wood) instead of the 75 m2 wooden ceiling. Wood wall row (63 m2) is also left out of A Walls. Treatment: Fixed.", "asp": 5, "rows": [{"g": "f", "m": "Carpet,NRC=0.25", "a": 60, "al": [0.01, 0.04, 0.09, 0.22, 0.34, 0.42], "note": null}, {"g": "f", "m": "20% people occupied NRC=0.25", "a": 15, "al": [0.15, 0.19, 0.22, 0.39, 0.38, 0.3], "note": null}, {"g": "w", "m": "wallpaper", "a": 135, "al": [0.13, 0.11, 0.07, 0.08, 0.03, 0.02], "note": null}, {"g": "w", "m": "Door finish", "a": 53, "al": [0.01, 0.04, 0.09, 0.15, 0.2, 0.25], "note": null}, {"g": "w", "m": "Porcelain tiles", "a": 34, "al": [0.29, 0.1, 0.06, 0.05, 0.04, 0.04], "note": null}, {"g": "w", "m": "Wood", "a": 63, "al": [0.13, 0.11, 0.07, 0.08, 0.03, 0.02], "note": "omitted by sheet formula"}, {"g": "c", "m": "Wooden panels ceiling", "a": 75, "al": [0.29, 0.1, 0.06, 0.05, 0.04, 0.04], "note": "sheet used the wall rows"}]}];
+const B=[125,250,500,1000,2000,4000],AIR=[.4,1.0,1.9,3.7,9.7,32.8],C=343;
+// finish library: sheet coefficients where the sheet has the finish, otherwise the add-in's indicative values
+const LIB={
+f_vinyl:["Resilient / vinyl floor","f",[.02,.03,.03,.03,.03,.02]],
+f_tile:["Porcelain or marble floor","f",[.02,.03,.03,.03,.03,.02]],
+f_carpet:["Carpet, NRC 0.25","f",[.01,.04,.09,.22,.34,.42]],
+f_carpetH:["Carpet, heavy, with underlay","f",[.08,.24,.57,.69,.71,.73]],
+f_sport:["Special sport floor","f",[.01,.04,.09,.22,.34,.42]],
+f_ppl:["20% people occupied, NRC 0.25","f",[.15,.19,.22,.39,.38,.30]],
+f_furn:["Fabric cushioned furniture","f",[.19,.37,.56,.67,.61,.59]],
+w_paint:["Emulsion paint on plasterboard","w",[.12,.10,.06,.05,.04,.04]],
+w_solid:["Solid wall with paint","w",[.01,.01,.02,.02,.02,.03]],
+w_paper:["Wallpaper","w",[.15,.13,.07,.04,.08,.07]],
+w_glass:["Glass","w",[.35,.25,.18,.12,.07,.04]],
+w_curt:["Glazing with fabric curtain","w",[.01,.04,.09,.15,.20,.25]],
+w_wood:["Timber / wood panelling","w",[.20,.10,.06,.05,.04,.04]],
+w_fab:["50 mm fabric acoustic panel, NRC 0.95","w",[.89,.89,1.12,1.05,1.04,1.04]],
+w_pad:["Fabric padded panel, NRC 0.4","w",[.05,.12,.35,.48,.38,.36]],
+w_mpp:["Microperforated wood panel, NRC 0.55","w",[.40,.90,.80,.50,.40,.30]],
+w_door:["Timber door","w",[.01,.04,.09,.15,.20,.25]],
+c_gyp:["Gypsum board ceiling","c",[.20,.15,.10,.05,.05,.05]],
+c_perf:["Perforated aluminium ceiling, NRC 0.75","c",[.30,.72,.90,.68,.73,.69]],
+c_tens:["Tensile fabric ceiling, NRC 0.8","c",[.65,.71,.82,.86,.76,.62]],
+c_min:["Mineral fibre tile, NRC ~0.7","c",[.50,.55,.65,.75,.80,.80]],
+c_pgyp:["Perforated gypsum + mineral wool","c",[.35,.55,.70,.70,.60,.45]]};
+const GN={f:"Floor",w:"Walls",c:"Ceiling"};
+const $=id=>document.getElementById(id);
+const f=(x,n=2)=>isFinite(x)?x.toFixed(n):"-";
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+let rm=null,rows=[],dim={L:8,W:5,H:3},src={x:1,y:2,z:1.2},rec={x:6,y:1.5,z:1.2},band=2,seed=1,play=true,sim=null,paths=[],tAnim=0,th=null,TMAX=3,RR=.5,sa=[];
+// ---------- target parsing ----------
+function parseTarget(t){t=String(t).trim();let m;if((m=t.match(/^<=?\s*([\d.]+)/)))return[0,+m[1]];if((m=t.match(/^([\d.]+)\s*-\s*([\d.]+)/)))return[+m[1],+m[2]];return[0,1]}
+// ---------- UI build ----------
+$("room").innerHTML=ROOMS.map((r,i)=>`<option value="${i}">${r.tab} (${f(r.V,0)} m³, target ${r.target} s)</option>`).join("");
+$("bd").innerHTML=B.map((b,i)=>`<option value="${i}" ${i==2?"selected":""}>${b} Hz</option>`).join("");
+function matOptions(sel,g){
+ let h=`<option value="sheet" ${sel==="sheet"?"selected":""}>As in sheet</option>`;
+ Object.keys(LIB).forEach(k=>{if(LIB[k][1]===g||(g==="w"&&k==="f_glass"))h+=`<option value="${k}" ${sel===k?"selected":""}>${LIB[k][0]}</option>`});
+ // allow any finish for any group (the user may want e.g. fabric panel on a ceiling)
+ h+=`<optgroup label="Other groups">`+Object.keys(LIB).filter(k=>LIB[k][1]!==g).map(k=>`<option value="${k}" ${sel===k?"selected":""}>${LIB[k][0]}</option>`).join("")+`</optgroup>`;
+ return h}
+function loadRoom(i){
+ rm=ROOMS[i];rows=rm.rows.map(r=>({g:r.g,name:r.m,a:r.a,al:r.al.slice(),sel:"sheet",note:r.note,al0:r.al.slice(),a0:r.a}));
+ $("asp").value=rm.asp;
+ const t=parseTarget(rm.target);$("tlo").value=t[0];$("thi").value=t[1];
+ $("ttxt").textContent=`Sheet target: ${rm.target} s${t[0]===0?" (maximum only, so the low limit is 0)":""}.`;
+ buildFin();geom(true);schedule();
+}
+function buildFin(){
+ let h="";
+ ["f","w","c"].forEach(g=>{
+  h+=`<div class="fg"><span>${GN[g]}</span><span class="src" id="ga_${g}"></span></div>`;
+  rows.forEach((r,i)=>{if(r.g!==g)return;
+   h+=`<div class="frow"><div><label title="${r.name}">${r.name}${r.note?`<span class="tag">${r.note}</span>`:""}</label><select data-i="${i}" class="msel">${matOptions(r.sel,g)}</select></div><div><label>m²</label><input type="number" class="ar" data-i="${i}" value="${f(r.a,1)}" min="0" step=".5"></div></div>`});
+ });
+ $("fin").innerHTML=h;
+ document.querySelectorAll(".msel").forEach(e=>e.onchange=()=>{const r=rows[+e.dataset.i];r.sel=e.value;r.al=e.value==="sheet"?r.al0.slice():LIB[e.value][2].slice();schedule()});
+ document.querySelectorAll(".ar").forEach(e=>e.oninput=()=>{rows[+e.dataset.i].a=Math.max(0,+e.value||0);schedule()});
+}
+$("room").onchange=()=>loadRoom(+$("room").value);
+$("reset").onclick=()=>loadRoom(+$("room").value);
+// ---------- geometry ----------
+function geom(reset){
+ const Af=rows.filter(r=>r.g==="f").reduce((s,r)=>s+r.a0,0)||rm.V/3;
+ const asp=clamp(+$("asp").value||1.5,1,12);
+ const W=Math.sqrt(Af/asp),L=W*asp,H=rm.V/Af;
+ dim.L=L;dim.W=W;dim.H=H;$("L").value=f(L,1);$("W").value=f(W,1);$("H").value=f(H,2);
+ TMAX=clamp(Math.max(3,(rm.sheetRT||1)*2.2),3,8);RR=clamp(.5*Math.cbrt(rm.V/300),.5,1.6);
+ if(reset){
+  src={x:L*.15,y:W*.5,z:Math.min(1.5,H*.6)};rec={x:L*.7,y:W*.4,z:Math.min(1.2,H*.5)};
+  $("sx").value=src.x;$("sy").value=src.y;$("sz").value=src.z;$("rx").value=rec.x;$("ry").value=rec.y;$("rz").value=rec.z;
+ }
+ // flag how well the box matches the sheet
+ const Aw=rows.filter(r=>r.g==="w").reduce((s,r)=>s+r.a0,0),Ac=rows.filter(r=>r.g==="c").reduce((s,r)=>s+r.a0,0);
+ const boxW=2*(L+W)*H,dw=(Aw-boxW)/boxW;let msg="";
+ if(Math.abs(dw)>.1)msg+=`The sheet's wall area is ${f(Aw,0)} m² but the box walls would be ${f(boxW,0)} m² (${dw>0?"+":""}${f(dw*100,0)}%). The room is probably not a simple box (columns, bulkheads, level changes, glazing returns or a different height), so the simulated surfaces differ from the sheet's. `;
+ if(rm.V/Af<2.5||rm.V/Af>12)msg+=`Height from volume ÷ floor area is ${f(H,1)} m, which is ${H<2.5?"low":"very tall"} for this room type: check the volume in the sheet. `;
+ if(L/W>4)msg+=`Long narrow room: the plan ratio is an assumption. `;
+ $("rinfo").innerHTML=(msg?`<div class="flag"><b>Approximated as a box.</b> ${msg}</div>`:`<div class="info">Box approximation looks reasonable against the sheet's wall area (${f(dw*100,0)}% difference).</div>`)+(rm.fix?`<div class="info"><b>Review note on this room:</b> ${rm.fix}</div>`:"");
+ $("ttl").textContent=`${rm.tab}: ${f(L,1)} × ${f(W,1)} × ${f(H,1)} m box, V = ${f(rm.V,0)} m³`;
+}
+$("asp").addEventListener("input",()=>{geom(true);schedule()});
+// ---------- reading controls ----------
+function readRoom(){
+ [["sx","x",dim.L],["sy","y",dim.W],["sz","z",dim.H]].forEach(([id,k,m])=>{const e=$(id);e.max=(m-.2).toFixed(1);src[k]=clamp(+e.value,.2,m-.2);e.value=src[k];$("v"+id).textContent=f(src[k],1)+" m"});
+ [["rx","x",dim.L],["ry","y",dim.W],["rz","z",dim.H]].forEach(([id,k,m])=>{const e=$(id);e.max=(m-.2).toFixed(1);rec[k]=clamp(+e.value,.2,m-.2);e.value=rec[k];$("v"+id).textContent=f(rec[k],1)+" m"});
+ $("vsc").textContent=$("sc").value+" %";$("vsp").textContent="1/"+(+$("sp").value*4);band=+$("bd").value;
+ // surface alphas: floor, ceiling, 4 walls share the group's area-weighted mean
+ const gm=g=>{const rr=rows.filter(r=>r.g===g);const A=rr.reduce((s,r)=>s+r.a,0);return B.map((_,b)=>A>0?rr.reduce((s,r)=>s+r.a*r.al[b],0)/A:.05)};
+ const af=gm("f"),aw=gm("w"),ac=gm("c");sa=[af,ac,aw,aw,aw,aw];
+ ["f","w","c"].forEach(g=>{const e=$("ga_"+g);if(e){const A=rows.filter(r=>r.g===g).reduce((s,r)=>s+r.a,0),m=gm(g);e.textContent=`${f(A,0)} m², mean α(500 Hz) ${f(m[2])}`}});
+}
+["sx","sy","sz","rx","ry","rz","nr","sc","tlo","thi","mid"].forEach(id=>$(id).addEventListener("input",schedule));
+$("bd").onchange=()=>{readRoom();draw();drawCharts()};
+$("sp").oninput=readRoom;
+$("play").onclick=()=>{play=!play;$("play").textContent=play?"Pause":"Play";$("play").className=play?"on":""};
+$("seed").onclick=()=>{seed=(seed*7919+13)>>>0;schedule()};
+let tm=null;function schedule(){readRoom();clearTimeout(tm);tm=setTimeout(compute,60)}
+// ---------- RNG ----------
+function rng(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+// ---------- ray tracing ----------
+const DT=.005;
+function trace(N,scat,sd){
+ const R=rng(sd),al=sa,m=AIR.map(a=>a/4343),nb=Math.ceil(TMAX/DT),eg=B.map(()=>new Float64Array(nb));
+ const D=[dim.L,dim.W,dim.H],R2=RR*RR,e0=1/N;
+ const p=[0,0,0],d=[0,0,0],E=new Float64Array(6);
+ for(let r=0;r<N;r++){
+  let z=2*R()-1,ph=2*Math.PI*R(),s=Math.sqrt(1-z*z);
+  d[0]=s*Math.cos(ph);d[1]=s*Math.sin(ph);d[2]=z;p[0]=src.x;p[1]=src.y;p[2]=src.z;
+  for(let b=0;b<6;b++)E[b]=e0;let dist=0;
+  for(let n=0;n<6000;n++){
+   let t=1e9,ax=0,w=0;
+   for(let k=0;k<3;k++){let tk,wk;if(d[k]>1e-12){tk=(D[k]-p[k])/d[k];wk=k==2?1:k==0?3:5}else if(d[k]<-1e-12){tk=-p[k]/d[k];wk=k==2?0:k==0?2:4}else continue;if(tk<t){t=tk;ax=k;w=wk}}
+   if(t<0)t=0;
+   const wx=rec.x-p[0],wy=rec.y-p[1],wz=rec.z-p[2];let pr=wx*d[0]+wy*d[1]+wz*d[2];
+   if(pr>0){const tc=pr<t?pr:t;const dx=wx-d[0]*tc,dy=wy-d[1]*tc,dz=wz-d[2]*tc;
+    if(dx*dx+dy*dy+dz*dz<R2){const bi=Math.floor((dist+tc)/C/DT);if(bi<nb)for(let b=0;b<6;b++)eg[b][bi]+=E[b]*Math.exp(-m[b]*tc)}}
+   dist+=t;p[0]+=d[0]*t;p[1]+=d[1]*t;p[2]+=d[2]*t;
+   if(dist/C>=TMAX)break;
+   let mx=0;for(let b=0;b<6;b++){E[b]*=Math.exp(-m[b]*t)*(1-Math.min(.999,sa[w][b]));if(E[b]>mx)mx=E[b]}
+   if(mx<e0*1e-6)break;
+   p[ax]=d[ax]>0?D[ax]:0;
+   const sgn=d[ax]>0?-1:1;
+   if(R()<scat){const u1=R(),u2=2*Math.PI*R(),rho=Math.sqrt(u1);const o1=(ax+1)%3,o2=(ax+2)%3;d[ax]=sgn*Math.sqrt(1-u1);d[o1]=rho*Math.cos(u2);d[o2]=rho*Math.sin(u2)}
+   else d[ax]=-d[ax];
+  }
+ }
+ return eg;
+}
+function analyse(eg){
+ const nb=eg[0].length,out=[];
+ eg.forEach(e=>{
+  const S=new Float64Array(nb);let acc=0;for(let i=nb-1;i>=0;i--){acc+=e[i];S[i]=acc}
+  const s0=S[0]||1e-30,db=Array.from(S,v=>10*Math.log10(Math.max(v,1e-30)/s0));
+  const fit=(hi,lo)=>{let i1=-1,i2=-1;for(let i=0;i<nb;i++){if(i1<0&&db[i]<=hi)i1=i;if(db[i]<=lo){i2=i;break}}
+   if(i1<0||i2<0||i2-i1<3)return NaN;
+   let sx=0,sy=0,sxx=0,sxy=0,n=0;for(let i=i1;i<=i2;i++){const x=i*DT;sx+=x;sy+=db[i];sxx+=x*x;sxy+=x*db[i];n++}
+   const sl=(n*sxy-sx*sy)/(n*sxx-sx*sx);return -60/sl};
+  let t20=fit(-5,-25),flag="";if(!isFinite(t20)){t20=fit(-5,-15);flag="*"}
+  out.push({e,db,t20,edt:fit(0,-10),flag});
+ });
+ return out;
+}
+// ---------- statistical ----------
+function theory(){
+ const V=rm.V,{L,W,H}=dim,Sb=[L*W,L*W,W*H,W*H,L*H,L*H];
+ const St=rows.reduce((s,r)=>s+r.a,0),Sbox=Sb.reduce((a,b)=>a+b,0);
+ const sab=[],sabAir=[],eyr=[],eyrBox=[],A=[];
+ B.forEach((_,b)=>{
+  const a=rows.reduce((s,r)=>s+r.a*r.al[b],0),air=4*(AIR[b]/4343)*V;A.push(a);
+  sab.push(.161*V/a);sabAir.push(.161*V/(a+air));
+  eyr.push(.161*V/(-St*Math.log(1-Math.min(a/St,.999))+air));
+  let ab=0;Sb.forEach((s,i)=>ab+=s*sa[i][b]);
+  eyrBox.push(.161*V/(-Sbox*Math.log(1-Math.min(ab/Sbox,.999))+air));
+ });
+ return {V,St,Sbox,sab,sabAir,eyr,eyrBox,A};
+}
+function compute(){
+ const t0=performance.now();
+ const eg=trace(+$("nr").value,+$("sc").value/100,seed);
+ const an=analyse(eg);th=theory();sim={an,ms:Math.round(performance.now()-t0)};
+ buildPaths();results();drawCharts();draw();
+}
+// ---------- sample ray paths for animation ----------
+function buildPaths(){
+ const R=rng(seed+99),D=[dim.L,dim.W,dim.H],sc=+$("sc").value/100;paths=[];
+ for(let r=0;r<70;r++){
+  let z=2*R()-1,ph=2*Math.PI*R(),s=Math.sqrt(1-z*z);const d=[s*Math.cos(ph),s*Math.sin(ph),z],p=[src.x,src.y,src.z];
+  const pts=[{x:p[0],y:p[1],z:p[2],dist:0,en:[1,1,1,1,1,1]}];let dist=0;const E=[1,1,1,1,1,1];
+  for(let n=0;n<14;n++){
+   let t=1e9,ax=0,w=0;
+   for(let k=0;k<3;k++){let tk,wk;if(d[k]>1e-12){tk=(D[k]-p[k])/d[k];wk=k==2?1:k==0?3:5}else if(d[k]<-1e-12){tk=-p[k]/d[k];wk=k==2?0:k==0?2:4}else continue;if(tk<t){t=tk;ax=k;w=wk}}
+   dist+=t;for(let k=0;k<3;k++)p[k]+=d[k]*t;
+   for(let b=0;b<6;b++)E[b]*=(1-Math.min(.999,sa[w][b]));
+   pts.push({x:p[0],y:p[1],z:p[2],dist,en:E.slice()});
+   p[ax]=d[ax]>0?D[ax]:0;const sgn=d[ax]>0?-1:1;
+   if(R()<sc){const u1=R(),u2=2*Math.PI*R(),rho=Math.sqrt(u1),o1=(ax+1)%3,o2=(ax+2)%3;d[ax]=sgn*Math.sqrt(1-u1);d[o1]=rho*Math.cos(u2);d[o2]=rho*Math.sin(u2)}else d[ax]=-d[ax];
+  }
+  paths.push(pts);
+ }
+}
+function posAt(pts,dd){let i=1;while(i<pts.length&&pts[i].dist<dd)i++;if(i>=pts.length)return null;const a=pts[i-1],b=pts[i],u=(dd-a.dist)/(b.dist-a.dist||1);
+ return {x:a.x+(b.x-a.x)*u,y:a.y+(b.y-a.y)*u,z:a.z+(b.z-a.z)*u,en:b.en[band],i}}
+// ---------- results ----------
+function midOf(a){const n=+$("mid").value;let s=0,c=0;for(let i=2;i<2+n;i++){if(isFinite(a[i])){s+=a[i];c++}}return c==n-0&&c>0?s/c:NaN}
+function status(v,lo,hi){return !isFinite(v)?"n/a":v>hi+.005?"Too live":v<lo-.005?"Too dead":"Pass"}
+function setK(id,v,st){$(id).textContent=f(v)+" s";const e=$(id+"S");if(e){e.textContent=st;e.className=st=="Pass"||st=="Comply"?"pass":st=="Too dead"?"mid":st=="n/a"?"":"bad"}}
+function results(){
+ const an=sim.an,ts=an.map(a=>a.t20),lo=+$("tlo").value,hi=+$("thi").value;
+ const mS=midOf(th.sab),mE=midOf(th.eyr),ms=midOf(ts);
+ // sheet as issued: the sheet's own 500-2k figure and printed status (only meaningful when 500-2k is selected)
+ $("kOrig").textContent=f(rm.sheetRT)+" s";const os=$("kOrigS");os.textContent="printed: "+(rm.sheetStatus==="(blank)"?"no status":rm.sheetStatus);os.className=/^Not/i.test(rm.sheetStatus)?"bad":"pass";
+ setK("kSab",mS,status(mS,lo,hi));setK("kEyr",mE,status(mE,lo,hi));setK("kSim",ms,status(ms,lo,hi));
+ $("kD").textContent=f(Math.hypot(src.x-rec.x,src.y-rec.y,src.z-rec.z),1)+" m";
+ const cols=th.sab.map(()=>"");
+ let h="<thead><tr><th>Band Hz</th>"+B.map(b=>`<th>${b}</th>`).join("")+"</tr></thead><tbody>";
+ h+="<tr><td>Mean α (sheet areas)</td>"+th.A.map(a=>`<td>${f(a/th.St)}</td>`).join("")+"</tr>";
+ h+="<tr><td>RT Sabine, sheet method s</td>"+th.sab.map(x=>`<td>${f(x)}</td>`).join("")+"</tr>";
+ h+="<tr><td>RT Sabine + air s</td>"+th.sabAir.map(x=>`<td>${f(x)}</td>`).join("")+"</tr>";
+ h+="<tr><td>RT Eyring + air s</td>"+th.eyr.map(x=>`<td>${f(x)}</td>`).join("")+"</tr>";
+ h+="<tr><td>RT Eyring + air, box surfaces s</td>"+th.eyrBox.map(x=>`<td>${f(x)}</td>`).join("")+"</tr>";
+ h+="<tr><td><b>RT simulated (T20) s</b></td>"+an.map(a=>`<td><b>${f(a.t20)}${a.flag}</b></td>`).join("")+"</tr>";
+ h+="<tr><td>EDT simulated s</td>"+an.map(a=>`<td>${f(a.edt)}</td>`).join("")+"</tr></tbody>";
+ $("tb").innerHTML=h;
+ let fix="";
+ const stS=status(mS,lo,hi);
+ if(stS==="Too live"){const need=.161*th.V/hi-(th.A[2]+th.A[3]+(+$("mid").value===3?th.A[4]:0))/(+$("mid").value===3?3:2);
+  fix=`<div>Sabine (sheet method) is above the ${f(hi,2)} s target. About <b>${f(need,1)} m²</b> more absorption (Sabins) at mid frequencies would bring it to the target. Try a more absorptive ceiling or wall panel from the finish lists.</div>`}
+ else if(stS==="Too dead")fix=`<div>Sabine (sheet method) is below the ${f(lo,2)} s lower limit: the room is too dead for this target. Try a more reflective finish.</div>`;
+ fix+=`<div class="src" style="margin-top:4px">${$("nr").value} rays, ${sim.ms} ms. Statuses use the target limits above with the sheet's 0.005 s tolerance. T20 from the -5 to -25 dB slope of the decay curve; EDT from 0 to -10 dB. The simulated value at one receiver differs from the room-average Sabine and Eyring values, which is normal: Sabine assumes a perfectly diffuse field. The simulation uses the box's surfaces, so it agrees most closely with the "Eyring + air, box surfaces" row. ${an.some(a=>a.flag)?"* decay did not reach -25 dB inside the simulated time, so a shorter range was used.":""} "Sheet as issued" is the original sheet's printed mid RT and status for this room, before the corrections.</div>`;
+ $("fix").innerHTML=fix;
+}
+// ---------- charts ----------
+function setup(cv){const r=cv.getBoundingClientRect(),dpr=window.devicePixelRatio||1;const w=Math.round(r.width*dpr),h=Math.round(cv.clientHeight*dpr);if(cv.width!==w)cv.width=w;if(cv.height!==h)cv.height=h;const g=cv.getContext("2d");g.setTransform(dpr,0,0,dpr,0,0);g.clearRect(0,0,r.width,r.height);return {g,w:r.width,h:cv.clientHeight}}
+function drawCharts(){if(!sim)return;decay();bars()}
+function decay(){
+ const {g,w,h}=setup($("cd")),a=sim.an[band],P={l:40,r:10,t:10,b:28},pw=w-P.l-P.r,ph=h-P.t-P.b;
+ const rtmax=Math.max(a.t20||0,th.sab[band],th.eyrBox[band]);const tmax=Math.min(TMAX,Math.max(.4,rtmax*.9));
+ const X=t=>P.l+t/tmax*pw,Y=d=>P.t+(-d/60)*ph;
+ g.font="11px Segoe UI,sans-serif";g.fillStyle="#666";g.strokeStyle="#e4e6e8";g.lineWidth=1;
+ for(let d=0;d<=60;d+=10){g.beginPath();g.moveTo(P.l,Y(-d));g.lineTo(w-P.r,Y(-d));g.stroke();g.textAlign="right";g.fillText(-d,P.l-4,Y(-d)+4)}
+ const st=tmax>3?1:tmax>1.5?.5:tmax>.6?.2:.1;g.textAlign="center";for(let t=0;t<=tmax+1e-9;t+=st){g.fillText(t.toFixed(1),X(t),h-12)}
+ g.fillText("time s",P.l+pw/2,h-1);g.save();g.translate(10,P.t+ph/2);g.rotate(-Math.PI/2);g.fillText("dB",0,0);g.restore();
+ const e=a.e;let pk=0;e.forEach(v=>{if(v>pk)pk=v});
+ g.strokeStyle="#b9bec4";g.beginPath();
+ for(let i=0;i<e.length;i++){const t=i*DT;if(t>tmax)break;if(e[i]<=0)continue;const d=Math.max(-60,10*Math.log10(e[i]/pk));g.moveTo(X(t),Y(d));g.lineTo(X(t),Y(-60))}
+ g.stroke();
+ const line=(rt,c)=>{if(!isFinite(rt))return;g.strokeStyle=c;g.setLineDash([5,4]);g.lineWidth=1.5;g.beginPath();g.moveTo(X(0),Y(0));g.lineTo(X(Math.min(tmax,rt)),Y(-60*Math.min(tmax,rt)/rt));g.stroke();g.setLineDash([])};
+ line(th.sab[band],"#d97706");line(th.eyrBox[band],"#15803d");
+ g.strokeStyle="#2563c9";g.lineWidth=2;g.beginPath();
+ for(let i=0;i<a.db.length;i++){const t=i*DT;if(t>tmax)break;const d=Math.max(-60,a.db[i]);i?g.lineTo(X(t),Y(d)):g.moveTo(X(t),Y(d))}g.stroke();
+ g.lineWidth=1;g.textAlign="left";const lg=[["Simulated EDC","#2563c9"],["Sabine (sheet)","#d97706"],["Eyring + air (box)","#15803d"]];
+ lg.forEach((l,i)=>{g.fillStyle=l[1];g.fillRect(w-132,P.t+6+i*14,14,3);g.fillStyle="#333";g.fillText(l[0],w-114,P.t+11+i*14)});
+}
+function bars(){
+ const {g,w,h}=setup($("cb")),P={l:36,r:8,t:10,b:30},pw=w-P.l-P.r,ph=h-P.t-P.b;
+ const sim20=sim.an.map(a=>a.t20),hi=+$("thi").value,lo=+$("tlo").value,n=+$("mid").value;
+ let mx=Math.max(...sim20.filter(isFinite),...th.sab,...th.eyr,hi)*1.1;mx=Math.max(.6,Math.ceil(mx*5)/5);
+ const Y=v=>P.t+ph-(v/mx)*ph;g.font="11px Segoe UI,sans-serif";g.strokeStyle="#e4e6e8";g.fillStyle="#666";g.textAlign="right";
+ const st=mx>6?1:mx>2?.5:.2;for(let v=0;v<=mx+1e-9;v+=st){g.beginPath();g.moveTo(P.l,Y(v));g.lineTo(w-P.r,Y(v));g.stroke();g.fillText(v.toFixed(1),P.l-4,Y(v)+4)}
+ const gw=pw/6;g.fillStyle="rgba(27,122,67,.14)";g.fillRect(P.l+gw*2,Y(hi),gw*n,Y(lo)-Y(hi));
+ const cols=["#2563c9","#d97706","#15803d"],sets=[sim20,th.sab,th.eyr];
+ for(let b=0;b<6;b++){const bw=gw*.24;sets.forEach((s,k)=>{const v=s[b];if(!isFinite(v))return;g.fillStyle=cols[k];g.fillRect(P.l+gw*b+gw*.14+k*bw*1.05,Y(Math.min(v,mx)),bw,Y(0)-Y(Math.min(v,mx)))});
+  g.fillStyle="#555";g.textAlign="center";g.fillText(B[b],P.l+gw*(b+.5),h-14);if(b==band){g.fillStyle="#2563c9";g.fillRect(P.l+gw*b+4,h-8,gw-8,2)}}
+ g.fillStyle="#666";g.fillText("Hz",w-12,h-14);g.textAlign="left";
+ [["Simulated","#2563c9"],["Sabine (sheet)","#d97706"],["Eyring + air","#15803d"]].forEach((l,i)=>{g.fillStyle=l[1];g.fillRect(P.l+6+i*92,P.t+2,10,8);g.fillStyle="#333";g.fillText(l[0],P.l+20+i*92,P.t+10)});
+}
+// ---------- 3D view ----------
+const cam={yaw:-.75,pitch:.5,zoom:1};
+function shade(i){const a=(sa[i]?(sa[i][2]+sa[i][3])/2:.1),u=clamp(a/.8,0,1),c0=[207,210,214],c1=[95,160,120];return c0.map((v,k)=>Math.round(v+(c1[k]-v)*u))}
+function proj(x,y,z,W,Hh){
+ const {L,W:Wd,H}=dim;x-=L/2;y-=Wd/2;z-=H/2;
+ const cy=Math.cos(cam.yaw),sy=Math.sin(cam.yaw),cp=Math.cos(cam.pitch),sp=Math.sin(cam.pitch);
+ let x1=x*cy-y*sy,y1=x*sy+y*cy;let y2=y1*cp-z*sp,z2=y1*sp+z*cp;
+ const R=Math.max(L,Wd,H)*1.9/cam.zoom,k=R/(R+y2);const sc=Math.min(W,Hh)/(Math.max(L,Wd,H)*1.45)*cam.zoom;
+ return {x:W/2+x1*k*sc,y:Hh/2-z2*k*sc,d:y2,k}}
+function draw(){draw3();drawPlan()}
+function draw3(){
+ const {g,w,h}=setup($("c3")),{L,W:Wd,H}=dim;
+ const P=(x,y,z)=>proj(x,y,z,w,h);
+ const faces=[[0,[[0,0,0],[L,0,0],[L,Wd,0],[0,Wd,0]]],[1,[[0,0,H],[L,0,H],[L,Wd,H],[0,Wd,H]]],[2,[[0,0,0],[0,Wd,0],[0,Wd,H],[0,0,H]]],[3,[[L,0,0],[L,Wd,0],[L,Wd,H],[L,0,H]]],[4,[[0,0,0],[L,0,0],[L,0,H],[0,0,H]]],[5,[[0,Wd,0],[L,Wd,0],[L,Wd,H],[0,Wd,H]]]];
+ const fs=faces.map(([i,v])=>{const q=v.map(p=>P(...p));return {i,q,d:q.reduce((a,b)=>a+b.d,0)/4}}).sort((a,b)=>b.d-a.d);
+ fs.forEach(F=>{const c=shade(F.i);g.beginPath();F.q.forEach((p,j)=>j?g.lineTo(p.x,p.y):g.moveTo(p.x,p.y));g.closePath();
+  g.fillStyle=`rgba(${c[0]},${c[1]},${c[2]},${F.i==0?.75:F.i==1?.22:.28})`;g.fill();g.strokeStyle="rgba(60,70,80,.55)";g.lineWidth=1;g.stroke()});
+ const gs=Math.max(1,Math.round(Math.max(L,Wd)/12));
+ g.strokeStyle="rgba(0,0,0,.07)";for(let x=gs;x<L;x+=gs){const a=P(x,0,0),b=P(x,Wd,0);g.beginPath();g.moveTo(a.x,a.y);g.lineTo(b.x,b.y);g.stroke()}for(let y=gs;y<Wd;y+=gs){const a=P(0,y,0),b=P(L,y,0);g.beginPath();g.moveTo(a.x,a.y);g.lineTo(b.x,b.y);g.stroke()}
+ const dd=C*tAnim,trail=Math.max(18,Math.max(L,Wd)*.8);
+ paths.forEach(pts=>{const head=posAt(pts,dd);if(!head)return;const st=Math.max(0,dd-trail);
+  g.beginPath();let a=posAt(pts,st)||pts[0];let p0=P(a.x,a.y,a.z);g.moveTo(p0.x,p0.y);
+  for(let i=1;i<pts.length;i++){if(pts[i].dist>st&&pts[i].dist<dd){const q=P(pts[i].x,pts[i].y,pts[i].z);g.lineTo(q.x,q.y)}}
+  const ph=P(head.x,head.y,head.z);g.lineTo(ph.x,ph.y);
+  const lv=clamp(10*Math.log10(Math.max(head.en,1e-6))/-40,0,1);const al=.85*(1-lv)+.1;
+  g.strokeStyle=`rgba(37,99,201,${al*.55})`;g.lineWidth=1;g.stroke();
+  g.fillStyle=`rgba(37,99,201,${al})`;g.beginPath();g.arc(ph.x,ph.y,2.4,0,7);g.fill()});
+ const mk=(p,c,t)=>{const q=P(p.x,p.y,p.z),fl=P(p.x,p.y,0);g.strokeStyle="rgba(0,0,0,.3)";g.setLineDash([2,3]);g.beginPath();g.moveTo(q.x,q.y);g.lineTo(fl.x,fl.y);g.stroke();g.setLineDash([]);
+  g.fillStyle=c;g.beginPath();g.arc(q.x,q.y,7,0,7);g.fill();g.strokeStyle="#fff";g.lineWidth=2;g.stroke();g.fillStyle="#222";g.font="11px Segoe UI";g.textAlign="left";g.fillText(t,q.x+10,q.y+4)};
+ mk(src,"#d33","Source");mk(rec,"#2563c9","Receiver");
+ g.fillStyle="#666";g.font="11px Segoe UI";g.textAlign="left";g.fillText(`${f(L,1)} × ${f(Wd,1)} × ${f(H,1)} m box (approximation) · t = ${f(tAnim,3)} s (slowed)`,8,h-8);
+}
+// ---------- plan ----------
+let planGeom=null;
+function drawPlan(){
+ const {g,w,h}=setup($("cp")),{L,W:Wd}=dim,pad=22,s=Math.min((w-2*pad)/L,(h-2*pad)/Wd),ox=(w-L*s)/2,oy=(h-Wd*s)/2;planGeom={s,ox,oy};
+ const X=x=>ox+x*s,Y=y=>oy+(Wd-y)*s;
+ const cf=shade(0),cw=shade(2);
+ g.fillStyle="#fff";g.fillRect(X(0),Y(Wd),L*s,Wd*s);
+ g.fillStyle=`rgba(${cf[0]},${cf[1]},${cf[2]},.33)`;g.fillRect(X(0),Y(Wd),L*s,Wd*s);
+ const gs=Math.max(1,Math.round(Math.max(L,Wd)/12));
+ g.strokeStyle="rgba(0,0,0,.07)";for(let x=gs;x<L;x+=gs){g.beginPath();g.moveTo(X(x),Y(0));g.lineTo(X(x),Y(Wd));g.stroke()}for(let y=gs;y<Wd;y+=gs){g.beginPath();g.moveTo(X(0),Y(y));g.lineTo(X(L),Y(y));g.stroke()}
+ g.strokeStyle=`rgb(${cw[0]},${cw[1]},${cw[2]})`;g.lineWidth=7;g.strokeRect(X(0),Y(Wd),L*s,Wd*s);g.strokeStyle="rgba(50,60,70,.8)";g.lineWidth=1;g.strokeRect(X(0),Y(Wd),L*s,Wd*s);
+ const dd=C*tAnim,trail=Math.max(18,Math.max(L,Wd)*.8);
+ paths.forEach(pts=>{const head=posAt(pts,dd);if(!head)return;const st=Math.max(0,dd-trail);g.beginPath();const a=posAt(pts,st)||pts[0];g.moveTo(X(a.x),Y(a.y));
+  for(let i=1;i<pts.length;i++)if(pts[i].dist>st&&pts[i].dist<dd)g.lineTo(X(pts[i].x),Y(pts[i].y));g.lineTo(X(head.x),Y(head.y));g.strokeStyle="rgba(37,99,201,.28)";g.lineWidth=1;g.stroke()});
+ g.strokeStyle="rgba(0,0,0,.35)";g.setLineDash([4,3]);g.beginPath();g.moveTo(X(src.x),Y(src.y));g.lineTo(X(rec.x),Y(rec.y));g.stroke();g.setLineDash([]);
+ [[src,"#d33"],[rec,"#2563c9"]].forEach(([p,c])=>{g.fillStyle=c;g.beginPath();g.arc(X(p.x),Y(p.y),8,0,7);g.fill();g.strokeStyle="#fff";g.lineWidth=2;g.stroke()});
+ g.fillStyle="#555";g.font="11px Segoe UI";g.textAlign="center";g.fillText(`${f(L,1)} m`,X(L/2),oy+Wd*s+14);
+ g.save();g.translate(ox-12,oy+Wd*s/2);g.rotate(-Math.PI/2);g.fillText(`${f(Wd,1)} m`,0,0);g.restore();
+}
+// ---------- interaction ----------
+(function(){
+ const c3=$("c3");let drag=null;
+ c3.addEventListener("pointerdown",e=>{drag={x:e.clientX,y:e.clientY};c3.setPointerCapture(e.pointerId)});
+ c3.addEventListener("pointermove",e=>{if(!drag)return;cam.yaw-=(e.clientX-drag.x)*.008;cam.pitch=clamp(cam.pitch+(e.clientY-drag.y)*.008,-.2,1.5);drag={x:e.clientX,y:e.clientY};if(!play)draw()});
+ c3.addEventListener("pointerup",()=>drag=null);
+ c3.addEventListener("wheel",e=>{e.preventDefault();cam.zoom=clamp(cam.zoom*(e.deltaY<0?1.1:.9),.5,3);if(!play)draw()},{passive:false});
+ const cp=$("cp");let mv=null;
+ const pos=e=>{const r=cp.getBoundingClientRect(),g=planGeom;return {x:clamp((e.clientX-r.left-g.ox)/g.s,.2,dim.L-.2),y:clamp(dim.W-(e.clientY-r.top-g.oy)/g.s,.2,dim.W-.2)}};
+ cp.addEventListener("pointerdown",e=>{const p=pos(e);const ds=Math.hypot(p.x-src.x,p.y-src.y),dr=Math.hypot(p.x-rec.x,p.y-rec.y);mv=ds<dr?"s":"r";if(Math.min(ds,dr)>Math.max(1,dim.L*.05))mv=null;if(mv)cp.setPointerCapture(e.pointerId)});
+ cp.addEventListener("pointermove",e=>{if(!mv)return;const p=pos(e),id=mv=="s"?"s":"r";$(id+"x").value=p.x.toFixed(1);$(id+"y").value=p.y.toFixed(1);schedule();});
+ cp.addEventListener("pointerup",()=>mv=null);
+})();
+// ---------- animation loop ----------
+let last=performance.now();
+function frame(now){const dt=(now-last)/1000;last=now;
+ if(play&&sim){tAnim+=dt/(+$("sp").value*4);const maxT=Math.min(.6,(Math.max(dim.L,dim.W)*8)/C);if(tAnim>maxT)tAnim=0;draw()}
+ requestAnimationFrame(frame)}
+window.addEventListener("resize",()=>{drawCharts();draw()});
+loadRoom(0);requestAnimationFrame(frame);
+</script></body></html>
