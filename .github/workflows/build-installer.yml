@@ -11,19 +11,29 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '8.0.x'
+      - name: Locate project files
+        shell: pwsh
+        run: |
+          $csproj = Get-ChildItem -Recurse -Filter RoomAcoustics.Revit.csproj | Select-Object -First 1
+          $iss = Get-ChildItem -Recurse -Filter RoomAcousticsSetup.iss | Select-Object -First 1
+          if (-not $csproj) { Get-ChildItem -Recurse -Depth 2 | Select-Object -ExpandProperty FullName; throw "Upload problem: RoomAcoustics.Revit.csproj not found. The 'src' folder is missing from the repository." }
+          if (-not $iss) { throw "Upload problem: installer/RoomAcousticsSetup.iss not found. The 'installer' folder is missing from the repository." }
+          "CSPROJ=$($csproj.FullName)" >> $env:GITHUB_ENV
+          "ISS=$($iss.FullName)" >> $env:GITHUB_ENV
+          "INSTALLER_DIR=$($iss.DirectoryName)" >> $env:GITHUB_ENV
       - name: Build add-in for each Revit version
         shell: pwsh
         run: |
           foreach ($y in 2024,2025,2026) {
-            dotnet build src/RoomAcoustics.Revit -c Release -p:RevitVersion=$y -p:UseNuGetRevitApi=true -p:DeployAddin=false -o installer/staging/$y
+            dotnet build $env:CSPROJ -c Release -p:RevitVersion=$y -p:UseNuGetRevitApi=true -p:DeployAddin=false -o "$env:INSTALLER_DIR\staging\$y"
             if ($LASTEXITCODE -ne 0) { throw "Build failed for Revit $y" }
           }
       - name: Install Inno Setup
         run: choco install innosetup -y --no-progress
       - name: Compile installer
         shell: pwsh
-        run: '& "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer\RoomAcousticsSetup.iss'
+        run: '& "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" $env:ISS'
       - uses: actions/upload-artifact@v4
         with:
           name: RoomAcoustics-Revit-Setup
-          path: installer/output/*.exe
+          path: ${{ env.INSTALLER_DIR }}/output/*.exe
