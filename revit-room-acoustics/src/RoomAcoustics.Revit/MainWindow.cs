@@ -14,6 +14,10 @@ using Autodesk.Revit.UI;
 using TextBox = System.Windows.Controls.TextBox;
 using ComboBox = System.Windows.Controls.ComboBox;
 using Microsoft.Win32;
+using Grid = System.Windows.Controls.Grid;
+using Binding = System.Windows.Data.Binding;
+using Control = System.Windows.Controls.Control;
+using Color = System.Windows.Media.Color;
 using RoomAcoustics.Core;
 
 namespace RoomAcoustics.Revit
