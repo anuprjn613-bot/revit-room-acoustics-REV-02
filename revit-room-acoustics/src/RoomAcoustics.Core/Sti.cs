@@ -39,10 +39,47 @@ namespace RoomAcoustics.Core
                 }
                 mti[k] = sum / Fm.Length;
             }
+            return Combine(mti);
+        }
+
+        static double Combine(double[] mti)
+        {
             double sti = 0;
             for (int k = 0; k < 7; k++) sti += Alpha[k] * mti[k];
             for (int k = 0; k < 6; k++) sti -= Beta[k] * Math.Sqrt(mti[k] * mti[k + 1]);
             return Math.Max(0.0, Math.Min(1.0, sti));
+        }
+
+        /// <summary>
+        /// STI from measured or simulated impulse-response energy (h squared) per octave 125..8k (7 arrays, one value per time bin of dt seconds).
+        /// Uses the modulation transfer function (Schroeder). Optional SNR per band; no auditory masking.
+        /// </summary>
+        public static double FromEnergyResponse(double[][] h2, double dt, double[] snrDb)
+        {
+            double[] mti = new double[7];
+            for (int k = 0; k < 7; k++)
+            {
+                double tot = 0;
+                for (int i = 0; i < h2[k].Length; i++) tot += h2[k][i];
+                double sum = 0;
+                for (int j = 0; j < Fm.Length; j++)
+                {
+                    double w = 2.0 * Math.PI * Fm[j], re = 0, im = 0;
+                    for (int i = 0; i < h2[k].Length; i++)
+                    {
+                        double ph = w * (i + 0.5) * dt;
+                        re += h2[k][i] * Math.Cos(ph); im += h2[k][i] * Math.Sin(ph);
+                    }
+                    double m = tot > 0 ? Math.Sqrt(re * re + im * im) / tot : 0;
+                    if (snrDb != null) m *= 1.0 / (1.0 + Math.Pow(10.0, -snrDb[k] / 10.0));
+                    m = Math.Max(1e-6, Math.Min(m, 0.99999));
+                    double snr = 10.0 * Math.Log10(m / (1.0 - m));
+                    snr = Math.Max(-15.0, Math.Min(15.0, snr));
+                    sum += (snr + 15.0) / 30.0;
+                }
+                mti[k] = sum / Fm.Length;
+            }
+            return Combine(mti);
         }
 
         public static string Rating(double sti)

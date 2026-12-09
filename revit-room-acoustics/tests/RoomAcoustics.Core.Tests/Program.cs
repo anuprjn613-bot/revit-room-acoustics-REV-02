@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Collections.Generic;
 using RoomAcoustics.Core;
 
 // Dependency-free test runner so it works with `dotnet run` or a plain mcs/csc build.
@@ -25,6 +26,19 @@ static class Program
         r.Surfaces.Add(new Surface { Label = "Walls", MaterialId = wall, Area = 2 * (l + w) * h });
         return r;
     }
+
+
+    static List<ReceiverResult> RayBox(double alpha, double scatter, int rays, bool air, out RayScene scene, out Vec3 src)
+    {
+        var m = new RayMaterial { Id = "t", Name = "t", Alpha = new[] { alpha, alpha, alpha, alpha, alpha, alpha }, Scatter = scatter };
+        scene = RayScene.Shoebox(10, 8, 3, m, m, m);
+        src = new Vec3(2, 4, 1.5);
+        var rx = new List<Vec3>(); var rnd = new Random(5);
+        for (int i = 0; i < 12; i++) rx.Add(new Vec3(1 + 8 * rnd.NextDouble(), 1 + 6 * rnd.NextDouble(), 1.2));
+        return RayEngine.Run(scene, src, rx, new RayOptions { Rays = rays, Air = air, Seed = 7 }, null);
+    }
+
+    static double Avg(List<ReceiverResult> l, Func<ReceiverResult, double> f) { double s = 0; foreach (var r in l) s += f(r); return s / l.Count; }
 
     static int Main()
     {
@@ -172,7 +186,7 @@ static class Program
 
         // --- Library aligned with the General RT sheet
         var lib44 = MaterialLibrary.Default();
-        Check(lib44.Items.Count == 43, "library has the 20 add-in + 23 RT_2928 materials (got " + lib44.Items.Count + ")");
+        Check(lib44.Items.Count == 45, "library has the 20 add-in + 23 RT_2928 + 2 person materials (got " + lib44.Items.Count + ")");
         var seen = new System.Collections.Generic.HashSet<string>();
         bool uniq = true;
         foreach (var m in lib44.Items) { if (!seen.Add(m.Name.ToLowerInvariant())) uniq = false; if (m.Name.IndexOfAny(new[] { '~', '*', '?' }) >= 0) uniq = false; }
@@ -239,6 +253,159 @@ static class Program
         Check(Calculator.Analyse(tiny, lib, crit, opt).Warnings.Count > 0, "small room warning");
         var empty = new RoomInput { Volume = 50 };
         Check(Calculator.Analyse(empty, lib, crit, opt).Warnings.Count > 0, "empty room warning, no crash");
+
+        // --- Ray tracing engine (geometric acoustics) in a 10 x 8 x 3 m box
+        {
+            RayScene sc; Vec3 src;
+            double eyr = 0.161 * 240 / (-268 * Math.Log(0.8)), sab = 0.161 * 240 / (268 * 0.2);
+            var rr = RayBox(0.2, 1.0, 20000, false, out sc, out src);
+            Near(sc.Volume, 240, 1e-6, "ray scene volume");
+            Near(sc.TotalArea, 268, 1e-6, "ray scene area");
+            Near(Avg(rr, r => r.EDT[3]), eyr, 0.08 * eyr, "diffuse box EDT agrees with Eyring (8%)");
+            Near(Avg(rr, r => r.T20[3]), eyr, 0.10 * eyr, "diffuse box T20 agrees with Eyring (10%)");
+            Near(Avg(rr, r => r.T30[3]), eyr, 0.12 * eyr, "diffuse box T30 agrees with Eyring (12%)");
+            double gAvg = 10 * Math.Log10(Avg(rr, r => Math.Pow(10, r.G[3] / 10)));
+            double gExp = 10 * Math.Log10(Avg(rr, r => 100 / (r.Distance * r.Distance) + 5027 / (-268 * Math.Log(0.8))));
+            Near(gAvg, gExp, 0.7, "sound strength G agrees with direct + diffuse theory (0.7 dB)");
+            Near(Avg(rr, r => r.Lp[3]) - 94, Avg(rr, r => r.G[3]) - 31, 0.3, "Lp = Lw + G - 31 for each receiver");
+            Check(Avg(rr, r => r.T30[0]) > 0 && !double.IsNaN(Avg(rr, r => r.BassRatio)), "bass ratio computed");
+            Near(Avg(rr, r => r.BassRatio), 1.0, 0.1, "flat absorption gives bass ratio near 1");
+            Near(Avg(rr, r => r.Ts[3]), eyr / 13.8 * 1000, 0.25 * eyr / 13.8 * 1000, "centre time about T/13.8");
+
+            // a more absorbent room is nearer to Eyring than to Sabine
+            double eyr5 = 0.161 * 240 / (-268 * Math.Log(0.5)), sab5 = 0.161 * 240 / (268 * 0.5);
+            var r5 = RayBox(0.5, 1.0, 20000, false, out sc, out src);
+            double edt5 = Avg(r5, r => r.EDT[3]);
+            // Geometric acoustics with a spread of free-path lengths lies between Eyring and Sabine at high absorption.
+            Check(edt5 > 0.9 * eyr5 && edt5 < 1.1 * sab5, "alpha 0.5: EDT between Eyring and Sabine (got " + edt5.ToString("0.000") + ", Eyring " + eyr5.ToString("0.000") + ", Sabine " + sab5.ToString("0.000") + ")");
+            Check(Avg(r5, r => r.T20[3]) < Avg(rr, r => r.T20[3]), "changing the material to a more absorbent one shortens T20");
+            Check(Avg(r5, r => r.C80[3]) > Avg(rr, r => r.C80[3]), "more absorbent room has higher C80");
+            Check(Avg(r5, r => r.D50[3]) > Avg(rr, r => r.D50[3]), "more absorbent room has higher D50");
+            Check(Avg(r5, r => r.Sti) > Avg(rr, r => r.Sti), "more absorbent room has higher STI");
+
+            // scattering 0.2 (mostly specular) still conserves the level
+            var rs = RayBox(0.2, 0.2, 20000, false, out sc, out src);
+            Near(10 * Math.Log10(Avg(rs, r => Math.Pow(10, r.G[3] / 10))), gExp, 1.0, "specular-dominated box keeps G within 1 dB");
+
+            // same seed, same answer
+            var rr2 = RayBox(0.2, 1.0, 20000, false, out sc, out src);
+            Near(rr2[0].T30[3], rr[0].T30[3], 1e-12, "ray trace is repeatable for a fixed seed");
+
+            // air absorption shortens the 4 kHz decay and lowers the level
+            var air = RayBox(0.2, 1.0, 20000, true, out sc, out src);
+            Check(Avg(air, r => r.T20[5]) < Avg(rr, r => r.T20[5]) - 0.01, "air absorption shortens T20 at 4 kHz");
+            Near(Avg(air, r => r.T20[2]), Avg(rr, r => r.T20[2]), 0.04, "air absorption barely changes 500 Hz");
+
+            // free field (alpha 1): level = direct only, 6 dB per doubling, clarity very high
+            var ff = RayBox(1.0, 0.0, 4000, false, out sc, out src);
+            foreach (var r in ff)
+            {
+                Near(r.G[3], 10 * Math.Log10(100 / (r.Distance * r.Distance)), 0.05, "free-field G follows inverse square at " + r.Distance.ToString("0.0") + " m");
+                Check(r.C50[3] > 30 && r.D50[3] > 0.99, "free field clarity very high");
+            }
+            Check(Avg(ff, r => r.Sti) > 0.95, "free field STI above 0.95 (got " + Avg(ff, r => r.Sti).ToString("0.000") + ")");
+
+            // first reflection timing: the floor reflection is the earliest for source (2,4,1.5) -> receiver (6,4,1.2)
+            var one = RayEngine.FirstOrder(sc, new Vec3(2, 4, 1.5), new Vec3(6, 4, 1.2));
+            Check(one.Count == 6, "six first-order reflections in a shoebox, got " + one.Count);
+            Near(one[0].DelayMs, (Math.Sqrt(16 + 2.7 * 2.7) - Math.Sqrt(16 + 0.09)) / 343.0 * 1000, 0.01, "first reflection delay (floor) matches geometry");
+            Check(one[0].Surface == "Floor", "earliest reflection is the floor");
+
+            // diffuse-field STI from the simulation is in the same range as the simple formula-based STI
+            var tr = RayBox(0.2, 1.0, 20000, false, out sc, out src);
+            double[] T7 = new double[7], A7 = new double[7];
+            for (int k = 0; k < 7; k++) { T7[k] = eyr; A7[k] = -268 * Math.Log(0.8); }
+            double stiAvg = Avg(tr, r => r.Sti), stiFormula = Avg(tr, r => Sti.Compute(T7, A7, r.Distance, 1.0, null));
+            Near(stiAvg, stiFormula, 0.08, "ray STI within 0.08 of formula STI (ray " + stiAvg.ToString("0.00") + ", formula " + stiFormula.ToString("0.00") + ")");
+
+            // grid and inside test
+            Check(sc.IsInside(new Vec3(5, 4, 1.5)) && !sc.IsInside(new Vec3(11, 4, 1.5)) && !sc.IsInside(new Vec3(5, 4, 3.5)), "inside test");
+            Near(RayEngine.GridPoints(sc, 1.2, 1.0, 0.4).Count, 80, 0, "heat map grid covers the floor (80 points)");
+
+            // an L-shaped room: volume and inside test
+            var lm = new RayMaterial { Alpha = new[] { .2, .2, .2, .2, .2, .2 } };
+            var L = new RayScene(); int mi = L.AddMaterial(lm);
+            Vec3[] poly = { new Vec3(0, 0, 0), new Vec3(6, 0, 0), new Vec3(6, 3, 0), new Vec3(3, 3, 0), new Vec3(3, 6, 0), new Vec3(0, 6, 0) };
+            double h = 2.5;
+            // floor and ceiling as fans from vertex 0 would fail for concave shapes; split into two rectangles
+            L.AddQuad(new Vec3(0, 0, 0), new Vec3(6, 0, 0), new Vec3(6, 3, 0), new Vec3(0, 3, 0), mi, "Floor");
+            L.AddQuad(new Vec3(0, 3, 0), new Vec3(3, 3, 0), new Vec3(3, 6, 0), new Vec3(0, 6, 0), mi, "Floor");
+            L.AddQuad(new Vec3(0, 0, h), new Vec3(6, 0, h), new Vec3(6, 3, h), new Vec3(0, 3, h), mi, "Ceiling");
+            L.AddQuad(new Vec3(0, 3, h), new Vec3(3, 3, h), new Vec3(3, 6, h), new Vec3(0, 6, h), mi, "Ceiling");
+            for (int i = 0; i < poly.Length; i++)
+            {
+                Vec3 a = poly[i], b = poly[(i + 1) % poly.Length];
+                L.AddQuad(a, b, new Vec3(b.X, b.Y, h), new Vec3(a.X, a.Y, h), mi, "Wall");
+            }
+            L.Finish();
+            Near(L.Volume, 27 * h, 1e-6, "L-shaped room volume");
+            Check(L.IsInside(new Vec3(1, 5, 1)) && !L.IsInside(new Vec3(5, 5, 1)), "L-shaped inside test");
+            var lr = RayEngine.Run(L, new Vec3(1, 1, 1.5), new List<Vec3> { new Vec3(1, 5, 1.2), new Vec3(5, 1, 1.2) }, new RayOptions { Rays = 5000, Air = false }, null);
+            Check(lr[0].T20[3] > 0.3 && lr[0].T20[3] < 1.5, "L-shaped room gives a sensible T20 (" + lr[0].T20[3].ToString("0.00") + ")");
+
+            // Schroeder analysis on a synthetic exponential decay with T = 1.0 s
+            double dtt = 0.001; var ex = new double[3000];
+            for (int i = 0; i < ex.Length; i++) ex[i] = Math.Exp(-13.8155 * (i + 0.5) * dtt / 1.0);
+            Near(RayMetrics.Decay(ex, dtt, -5, -25), 1.0, 0.01, "T20 of a synthetic decay");
+            Near(RayMetrics.Decay(ex, dtt, -5, -35), 1.0, 0.01, "T30 of a synthetic decay");
+            Near(RayMetrics.Decay(ex, dtt, 0, -10), 1.0, 0.02, "EDT of a synthetic decay");
+        }
+
+        // --- Extras (furniture, people, panels) and non-rectangular rooms in the ray model
+        {
+            RayScene sc; Vec3 src;
+            double S = 268, Aey = -S * Math.Log(0.8);
+            RayBox(0.2, 1.0, 100, false, out sc, out src);
+            var libx = MaterialLibrary.Default();
+            // 40 seated people + 10 m2 of panel on top of the walls
+            var lines = new List<ManualSurface>
+            {
+                new ManualSurface { Zone = "Object", MaterialId = "person_seated", Area = 40 },
+                new ManualSurface { Zone = "Object", MaterialId = "wall_absorber", Area = 10 }
+            };
+            sc.Groups.Add(new RayGroup { Zone = "Floor", LibraryId = "flat20", Area = 80 });
+            libx.Items.Add(new AcousticMaterial("flat20", "Flat 0.2", "Test", new[] { .2, .2, .2, .2, .2, .2 }, ""));
+            sc.SetExtras(lines, libx, 0);
+            double expect500 = 40 * libx.Find("person_seated").Alpha[2] + 10 * libx.Find("wall_absorber").Alpha[2];
+            Near(sc.ExtraSabins[2], expect500, 1e-9, "people and panel lines become extra sabins");
+            // replacing line only counts the difference to the zone average (alpha 0.2 floor)
+            sc.SetExtras(new List<ManualSurface> { new ManualSurface { Zone = "Floor", MaterialId = "wall_absorber", Area = 10, Deduct = true } }, libx, 0);
+            Near(sc.ExtraSabins[2], 10 * (libx.Find("wall_absorber").Alpha[2] - 0.2), 1e-9, "replacing line counts only the difference");
+            sc.SetExtras(new List<ManualSurface>(), libx, 0.5);
+            Near(sc.ExtraSabins[2], 80 * 0.5 * libx.Find("furnishings").Alpha[2], 1e-9, "furnishings allowance uses the floor area");
+
+            // 20 sabins of extra absorption in the 10 x 8 x 3 box: decay follows Eyring with the extra added
+            var m = new RayMaterial { Alpha = new[] { .2, .2, .2, .2, .2, .2 }, Scatter = 1.0 };
+            var bx = RayScene.Shoebox(10, 8, 3, m, m, m);
+            bx.ExtraSabins = new[] { 20.0, 20, 20, 20, 20, 20 };
+            var rx = new List<Vec3>(); var rnd = new Random(5);
+            for (int i = 0; i < 12; i++) rx.Add(new Vec3(1 + 8 * rnd.NextDouble(), 1 + 6 * rnd.NextDouble(), 1.2));
+            var withX = RayEngine.Run(bx, new Vec3(2, 4, 1.5), rx, new RayOptions { Rays = 20000, Air = false }, null);
+            double tx = 0.161 * 240 / (Aey + 20), t0 = 0.161 * 240 / Aey;
+            Near(Avg(withX, r => r.EDT[3]), tx, 0.10 * tx, "extra absorption shortens EDT as Eyring predicts (10%)");
+            Check(Avg(withX, r => r.EDT[3]) < 0.85 * t0, "extra absorption clearly shortens the decay");
+            Near(Avg(withX, r => r.T20[3]), tx, 0.12 * tx, "extra absorption: T20 within 12% of Eyring");
+        }
+        {
+            // L-shaped room, alpha 0.2, fully diffuse: Eyring T = 0.161 V / (-S ln(1-a))
+            var lm = new RayMaterial { Alpha = new[] { .2, .2, .2, .2, .2, .2 }, Scatter = 1.0 };
+            var L = new RayScene(); int mi = L.AddMaterial(lm); double h = 2.5;
+            Vec3[] poly = { new Vec3(0, 0, 0), new Vec3(6, 0, 0), new Vec3(6, 3, 0), new Vec3(3, 3, 0), new Vec3(3, 6, 0), new Vec3(0, 6, 0) };
+            L.AddQuad(new Vec3(0, 0, 0), new Vec3(6, 0, 0), new Vec3(6, 3, 0), new Vec3(0, 3, 0), mi, "Floor");
+            L.AddQuad(new Vec3(0, 3, 0), new Vec3(3, 3, 0), new Vec3(3, 6, 0), new Vec3(0, 6, 0), mi, "Floor");
+            L.AddQuad(new Vec3(0, 0, h), new Vec3(6, 0, h), new Vec3(6, 3, h), new Vec3(0, 3, h), mi, "Ceiling");
+            L.AddQuad(new Vec3(0, 3, h), new Vec3(3, 3, h), new Vec3(3, 6, h), new Vec3(0, 6, h), mi, "Ceiling");
+            for (int i = 0; i < poly.Length; i++) { Vec3 a = poly[i], b = poly[(i + 1) % poly.Length]; L.AddQuad(a, b, new Vec3(b.X, b.Y, h), new Vec3(a.X, a.Y, h), mi, "Wall"); }
+            L.Finish();
+            double S = L.TotalArea, V = L.Volume, eyr = 0.161 * V / (-S * Math.Log(0.8));
+            var rx = new List<Vec3> { new Vec3(1, 5, 1.2), new Vec3(2, 4.5, 1.2), new Vec3(5, 1, 1.2), new Vec3(4, 2, 1.2), new Vec3(1, 1, 1.2), new Vec3(2.5, 2, 1.2) };
+            var lr = RayEngine.Run(L, new Vec3(1, 5.5, 1.5), rx, new RayOptions { Rays = 20000, Air = false }, null);
+            Near(Avg(lr, r => r.EDT[3]), eyr, 0.15 * eyr, "L-shaped room EDT within 15% of Eyring (got " + Avg(lr, r => r.EDT[3]).ToString("0.000") + ", Eyring " + eyr.ToString("0.000") + ")");
+            Near(Avg(lr, r => r.T20[3]), eyr, 0.15 * eyr, "L-shaped room T20 within 15% of Eyring");
+            Check(lr[0].DirectVisible && !lr[2].DirectVisible, "receiver round the corner has no line of sight");
+            Check(lr[2].C50[3] < lr[1].C50[3] - 3, "no line of sight gives lower clarity than a visible position at similar distance");
+            Check(lr[2].Sti < lr[1].Sti, "no line of sight gives lower STI");
+        }
 
         Console.WriteLine(pass + " passed, " + fail + " failed");
         return fail == 0 ? 0 : 1;
