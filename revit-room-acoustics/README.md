@@ -84,3 +84,25 @@ tests/RoomAcoustics.Core.Tests/   dependency-free test runner
 3. Image-source / ray-tracing mode for a single room (RT per band, C50, G, echogram) using the extracted room solid.
 4. Sound insulation between adjacent rooms (Rw, DnT,w from wall types), reusing the Acoustic Markup Studio Rw conventions.
 5. Background noise and speech level inputs for STI, and a Word/PDF report generator.
+
+## Ray analysis (new)
+
+The **Ray analysis** tab in the add-in window simulates how sound travels in one room, using the room's real
+geometry and the acoustic material assigned to each surface.
+
+1. Pick a room and click **Load**. Surfaces are grouped by element type and material; the table at the bottom left
+   lets you change any acoustic material (then **Run analysis** again).
+2. Place the **source** (click the plan with "Source" selected, or type X, Y, Z in metres from the room's lower-left corner)
+   and **listening positions** (click with "Receiver" selected).
+3. **Run analysis**. Per listening position you get EDT, T20, T30, bass ratio, C50, C80, D50, centre time, DRR,
+   octave-band, overall and A-weighted SPL, sound strength G, STI and first-reflection timing; a row click shows octave bands.
+4. Choose a **heat map** (C50, C80, D50, STI, SPL, G, T30, EDT) for a coloured floor plan, and **Show reflections** to watch rays bounce.
+
+Engine: `RayScene.cs`, `RayEngine.cs`, `RayMetrics.cs` in `RoomAcoustics.Core` (pure C#, no Revit). Stochastic ray tracing
+with energy detection spheres, per-band absorption, scattering, air absorption; direct sound and first-order reflections are
+analytic. Tested (see `tests/`) against Eyring/Sabine and diffuse-field theory in a shoebox, free-field inverse square law,
+and image-source geometry. `preview/ray-analysis.html` is a browser demo of the same idea.
+
+Limits: geometric acoustics only (no diffraction, room modes or interference, so 125/250 Hz are indicative); results are
+statistical (more rays = smoother); omnidirectional source only; doors, windows and furniture take the material of the model
+face they belong to; the 8 kHz band for STI is extrapolated from 4 kHz. The Revit part has not been run in real Revit.

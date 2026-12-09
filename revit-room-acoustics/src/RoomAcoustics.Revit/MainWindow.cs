@@ -170,6 +170,13 @@ namespace RoomAcoustics.Revit
             manualPanel.Children.Add(_manualGrid);
             tabs.Items.Add(new TabItem { Header = "Extra surfaces", Content = manualPanel });
 
+            // Ray analysis tab
+            var rayPanel = new RayPanel(
+                () => RayRoomLoader.ListRooms(_doc),
+                (id, scatter, notes) => RayRoomLoader.Load(_doc, _criteria, _lib, id, scatter, notes),
+                _lib);
+            tabs.Items.Add(new TabItem { Header = "Ray analysis", Content = rayPanel });
+
             root.Children.Add(tabs);
             return root;
         }

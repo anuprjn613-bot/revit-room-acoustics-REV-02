@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ray analysis preview - room acoustics</title>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--ink:#1c2430;--mut:#667085;--line:#d9dee7;--acc:#1f5fbf}
+*{box-sizing:border-box}body{margin:0;font:14px/1.45 system-ui,Segoe UI,Arial,sans-serif;background:var(--bg);color:var(--ink)}
+header{padding:14px 20px;background:#16324f;color:#fff}header h1{margin:0;font-size:18px}header p{margin:4px 0 0;font-size:12.5px;opacity:.85}
+main{display:grid;grid-template-columns:330px 1fr;gap:14px;padding:14px;max-width:1500px;margin:auto}
+@media(max-width:980px){main{grid-template-columns:1fr}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:12px}
+.card h2{margin:0 0 8px;font-size:13px;text-transform:uppercase;letter-spacing:.04em;color:var(--mut)}
+label{display:block;font-size:12.5px;color:var(--mut);margin:6px 0 2px}
+input,select{width:100%;padding:5px 6px;border:1px solid var(--line);border-radius:5px;font:inherit}
+.row{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}.row2{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+button{padding:7px 12px;border:1px solid var(--acc);background:var(--acc);color:#fff;border-radius:6px;font:inherit;cursor:pointer}
+button.sec{background:#fff;color:var(--acc)}button:disabled{opacity:.5;cursor:wait}
+.btns{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+canvas{width:100%;border:1px solid var(--line);border-radius:6px;background:#fff;cursor:crosshair;display:block}
+table{border-collapse:collapse;width:100%;font-size:12.5px}th,td{padding:4px 6px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+th:first-child,td:first-child{text-align:left}th{color:var(--mut);font-weight:600;background:#fafbfc}
+tr.sel{background:#e8f0fd}tr{cursor:pointer}.scroll{overflow:auto}
+.note{font-size:12px;color:var(--mut)}.warn{background:#fff7e6;border:1px solid #f2d49b;color:#6b4a00;border-radius:6px;padding:8px 10px;font-size:12.5px}
+.legend{display:flex;align-items:center;gap:8px;font-size:12px;margin-top:6px}.bar{height:10px;flex:1;border-radius:4px;background:linear-gradient(90deg,#440154,#3b528b,#21918c,#5ec962,#fde725)}
+pre{margin:0;font:12px/1.4 Consolas,monospace;white-space:pre-wrap}
+</style></head><body>
+<header><h1>Ray analysis preview</h1><p>A browser demo of the idea behind the add-in's "Ray analysis" tab: place a source, add listening positions, run, compare, heat map, watch reflections. Simple box room here; in Revit it uses your model's geometry and materials.</p></header>
+<main>
+<div>
+ <div class="card"><h2>1. Room</h2>
+  <div class="row"><div><label>Length m</label><input id="L" type="number" value="12" step="0.5" min="3"></div><div><label>Width m</label><input id="W" type="number" value="8" step="0.5" min="3"></div><div><label>Height m</label><input id="H" type="number" value="3.2" step="0.1" min="2"></div></div>
+  <label>Floor</label><select id="mFloor"></select><label>Walls</label><select id="mWall"></select><label>Ceiling</label><select id="mCeil"></select>
+  <div class="row2"><div><label>Scattering 0-1</label><input id="scat" type="number" value="0.2" step="0.05" min="0" max="1"></div><div><label>Rays</label><input id="rays" type="number" value="8000" step="1000" min="1000" max="40000"></div></div>
+ </div>
+ <div class="card" style="margin-top:12px"><h2>2. Source and listeners</h2>
+  <div class="note">Drag the red source on the plan. Click empty floor to add a listening position (max 6). Click a blue square to remove it.</div>
+  <div class="row"><div><label>Source X</label><input id="sx" type="number" value="2" step="0.1"></div><div><label>Source Y</label><input id="sy" type="number" value="4" step="0.1"></div><div><label>Source Z</label><input id="sz" type="number" value="1.5" step="0.1"></div></div>
+  <label>Source level</label><select id="lw"><option value="0">Flat 94 dB per band</option><option value="1" selected>Speech, normal effort (approx.)</option><option value="2">Speech, raised voice (approx.)</option></select>
+  <div class="btns"><button id="run">Run analysis</button><button class="sec" id="anim">Show reflections</button><button class="sec" id="clr">Clear listeners</button></div>
+  <div id="prog" class="note" style="margin-top:6px"></div>
+ </div>
+ <div class="card warn" style="margin-top:12px"><b>Accuracy limits.</b> Geometric acoustics: rays, not waves. No diffraction, room modes or interference, so 125 Hz and 250 Hz values are indicative only, and small or very irregular rooms suit it less. Ray tracing is statistical, so heat maps are a little noisy (more rays = smoother). Material data are typical catalogue values, not measured.</div>
+</div>
+<div>
+ <div class="card"><h2>Plan view and heat map</h2>
+  <div class="row2" style="max-width:520px"><div><label>Heat map</label><select id="hm"><option value="C50">C50 speech clarity (dB)</option><option value="C80">C80 music clarity (dB)</option><option value="D50">D50 speech definition (%)</option><option value="STI">STI</option><option value="LpA">SPL A-weighted (dB)</option><option value="Lp">SPL overall (dB)</option><option value="G">Sound strength G (dB)</option><option value="T30">T30 (s)</option><option value="EDT">EDT (s)</option><option value="none">None</option></select></div><div><label>Band</label><select id="bd"><option value="-1">Mid (500+1k)</option><option>0</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option></select></div></div>
+  <canvas id="plan" width="900" height="520" style="margin-top:8px"></canvas>
+  <div class="legend"><span id="lo">-</span><div class="bar"></div><span id="hi">-</span><span id="lgt" class="note"></span></div>
+ </div>
+ <div class="card" style="margin-top:12px"><h2>Results per listening position (mid band 500 + 1k Hz unless stated)</h2>
+  <div class="scroll"><table id="tbl"></table></div>
+  <div class="note" style="margin-top:6px">Click a row for octave bands and first reflections. BR = bass ratio (T125+T250)/(T500+T1k). Ts = centre time. DRR = direct-to-reverberant ratio. G = sound strength (SPL minus source power level plus 31 dB).</div>
+ </div>
+ <div class="card" style="margin-top:12px"><h2>Selected position</h2><pre id="det">Run the analysis first.</pre></div>
+</div>
+</main>
+<script>
+const BANDS=[125,250,500,1000,2000,4000], AIR=[0.4,1.0,1.9,3.7,9.7,32.8], AIR8=117;
+const MATS={
+ 'Concrete (bare)':[.01,.01,.015,.02,.02,.02],'Plaster on solid wall':[.02,.02,.03,.04,.05,.05],'Plasterboard on frame':[.29,.10,.05,.04,.07,.09],
+ 'Carpet on concrete':[.02,.06,.14,.37,.60,.65],'Timber floor':[.15,.11,.10,.07,.06,.07],'Glass (large pane)':[.35,.25,.18,.12,.07,.04],
+ 'Mineral tile ceiling':[.30,.40,.65,.80,.85,.80],'Absorbent wall panel 50 mm':[.12,.40,.85,.95,.90,.85],'Marble / tile floor':[.01,.01,.01,.01,.02,.02]};
+const LW=[[94,94,94,94,94,94],[55,63,66,59,53,47],[60,68,71,64,58,52]];
+const AW=[-16.1,-8.6,-3.2,0,1.2,1.0], C=343, RC2=1.2*343*343;
+const $=id=>document.getElementById(id);
+for(const id of ['mFloor','mWall','mCeil']){for(const k in MATS){const o=document.createElement('option');o.value=k;o.textContent=k;$(id).appendChild(o)}}
+$('mFloor').value='Carpet on concrete';$('mWall').value='Plaster on solid wall';$('mCeil').value='Mineral tile ceiling';
+let rx=[{x:9,y:3},{x:9,y:6}], res=[], grid=[], gridRes=[], paths=null, animT=0, timer=null, sel=0;
+const RAD=0.5;
+
+// ---------- random + geometry
+function rng(seed){let s=seed>>>0||1;return()=>{s^=s<<13;s>>>=0;s^=s>>>17;s^=s<<5;s>>>=0;return s/4294967296}}
+function sphere(r){const z=2*r()-1,ph=2*Math.PI*r(),q=Math.sqrt(Math.max(0,1-z*z));return[q*Math.cos(ph),q*Math.sin(ph),z]}
+function lambert(n,r){const u1=r(),u2=r(),q=Math.sqrt(u1),ph=2*Math.PI*u2,x=q*Math.cos(ph),y=q*Math.sin(ph),z=Math.sqrt(Math.max(0,1-u1));
+ const a=Math.abs(n[0])>.9?[0,1,0]:[1,0,0];let t=cross(n,a);t=nrm(t);const b=cross(n,t);return nrm([t[0]*x+b[0]*y+n[0]*z,t[1]*x+b[1]*y+n[1]*z,t[2]*x+b[2]*y+n[2]*z])}
+function cross(a,b){return[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]]}
+function nrm(a){const l=Math.hypot(a[0],a[1],a[2])||1;return[a[0]/l,a[1]/l,a[2]/l]}
+function room(){const L=+$('L').value,W=+$('W').value,H=+$('H').value;
+ const f=MATS[$('mFloor').value],w=MATS[$('mWall').value],c=MATS[$('mCeil').value];
+ return{L,W,H,V:L*W*H,S:2*(L*W+L*H+W*H),surf:[ {n:[1,0,0],a:w,name:'Wall W'},{n:[-1,0,0],a:w,name:'Wall E'},{n:[0,1,0],a:w,name:'Wall S'},{n:[0,-1,0],a:w,name:'Wall N'},{n:[0,0,1],a:f,name:'Floor'},{n:[0,0,-1],a:c,name:'Ceiling'}]}}
+// hit nearest wall: returns [t, surfaceIndex]
+function hitBox(R,o,d){let bt=1e9,bi=-1;const lim=[R.L,R.W,R.H];
+ for(let ax=0;ax<3;ax++){if(Math.abs(d[ax])<1e-12)continue;const tg=d[ax]>0?lim[ax]:0,t=(tg-o[ax])/d[ax];if(t>1e-9&&t<bt){bt=t;bi=ax*2+(d[ax]>0?1:0)}}
+ return[bt,bi]}
+// surface index: 0 x=0 (W)… we map: axis ax, positive dir hits max wall => index ax*2+1 ; normal points back inward
+function surfOf(i){return i}
+const NORM=[[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]];
+const SURFNAME=['Wall W','Wall E','Wall S','Wall N','Floor','Ceiling'];
+function surfAlpha(R,i){return R.surf[i].a}
+
+// ---------- engine
+function trace(R,src,pts,rays,scat,air,lw,cb,done){
+ const nb=6,dt=0.001;let T=0;const eq=[];for(let b=0;b<6;b++){let A=0;for(let k=0;k<6;k++){const S=[R.W*R.H,R.W*R.H,R.L*R.H,R.L*R.H,R.L*R.W,R.L*R.W][k];A+=S*surfAlpha(R,k)[b]}T=Math.max(T,.161*R.V/A)}
+ const tmax=Math.max(1,Math.min(8,1.5*T+.3)),bins=Math.floor(tmax/dt)+1,vs=4/3*Math.PI*RAD**3,nr=pts.length;
+ const ir=pts.map(()=>Array.from({length:nb},()=>new Float32Array(bins)));
+ const m=BANDS.map((_,b)=>air?AIR[b]/(1000*10*Math.log10(Math.E)):0);
+ const r=rng(7),maxPath=tmax*C,w0=1/rays;let ray=0;
+ function chunk(){const end=Math.min(rays,ray+400);
+  for(;ray<end;ray++){let o=[...src],d=sphere(r),e=[1,1,1,1,1,1],path=0,seg=0;
+   while(path<maxPath){const[tt,si]=hitBox(R,o,d);const len=Math.min(tt,maxPath-path);
+    if(seg>0){const ex=o[0]+d[0]*len,ey=o[1]+d[1]*len,ez=o[2]+d[2]*len;
+     for(let k=0;k<nr;k++){const c=pts[k];
+      if(c.x<Math.min(o[0],ex)-RAD||c.x>Math.max(o[0],ex)+RAD||c.y<Math.min(o[1],ey)-RAD||c.y>Math.max(o[1],ey)+RAD||c.z<Math.min(o[2],ez)-RAD||c.z>Math.max(o[2],ez)+RAD)continue;
+      const ox=o[0]-c.x,oy=o[1]-c.y,oz=o[2]-c.z,bq=ox*d[0]+oy*d[1]+oz*d[2],cc=ox*ox+oy*oy+oz*oz-RAD*RAD,disc=bq*bq-cc;if(disc<=0)continue;
+      const sq=Math.sqrt(disc),t0=Math.max(0,-bq-sq),t1=Math.min(len,-bq+sq);if(t1<=t0)continue;
+      const tm=path+.5*(t0+t1),bin=Math.floor(tm/C/dt);if(bin>=bins)continue;const kk=w0*(t1-t0)/(C*dt*vs);
+      for(let b=0;b<nb;b++)ir[k][b][bin]+=kk*e[b]*Math.exp(-m[b]*.5*(t0+t1))}}
+    if(tt>=1e8)break;path+=len;const a=surfAlpha(R,si);let emax=0;
+    for(let b=0;b<nb;b++){e[b]*=Math.exp(-m[b]*len)*(1-a[b]);if(e[b]>emax)emax=e[b]}
+    if(emax<1e-9)break;o=[o[0]+d[0]*len,o[1]+d[1]*len,o[2]+d[2]*len];
+    const n=NORM[si];if(r()<scat)d=lambert(n,r);else{const dn=d[0]*n[0]+d[1]*n[1]+d[2]*n[2];d=[d[0]-2*dn*n[0],d[1]-2*dn*n[1],d[2]-2*dn*n[2]]}
+    seg++}}
+  cb(ray/rays);if(ray<rays)setTimeout(chunk,0);else done(pts.map((p,k)=>analyse(R,src,p,ir[k],dt,air,lw)))}
+ chunk()}
+
+function decay(h,dt,from,to){const n=h.length,s=new Float64Array(n);let acc=0;for(let i=n-1;i>=0;i--){acc+=h[i];s[i]=acc}
+ if(s[0]<=0)return NaN;let sx=0,sy=0,sxx=0,sxy=0,c=0,reached=false;
+ for(let i=0;i<n;i++){if(s[i]<=0)break;const L=10*Math.log10(s[i]/s[0]);if(L>from)continue;if(L<to){reached=true;break}const x=(i+.5)*dt;sx+=x;sy+=L;sxx+=x*x;sxy+=x*L;c++}
+ if(!reached||c<3)return NaN;const den=c*sxx-sx*sx;if(Math.abs(den)<1e-18)return NaN;const sl=(c*sxy-sx*sy)/den;return sl<0?-60/sl:NaN}
+const FM=[.63,.8,1,1.25,1.6,2,2.5,3.15,4,5,6.3,8,10,12.5],SA=[.085,.127,.23,.233,.309,.224,.173],SB=[.085,.078,.065,.011,.047,.095];
+function stiFrom(h7,dt){const mti=[];for(let k=0;k<7;k++){let tot=0;for(let i=0;i<h7[k].length;i++)tot+=h7[k][i];let sum=0;
+  for(const f of FM){const w=2*Math.PI*f;let re=0,im=0;for(let i=0;i<h7[k].length;i+=2){const ph=w*(i+.5)*dt;re+=h7[k][i]*Math.cos(ph);im+=h7[k][i]*Math.sin(ph)}
+   let mm=tot>0?2*Math.hypot(re,im)/tot:0;mm=Math.max(1e-6,Math.min(.99999,mm));let snr=10*Math.log10(mm/(1-mm));snr=Math.max(-15,Math.min(15,snr));sum+=(snr+15)/30}
+  mti.push(sum/FM.length)}
+ let s=0;for(let k=0;k<7;k++)s+=SA[k]*mti[k];for(let k=0;k<6;k++)s-=SB[k]*Math.sqrt(mti[k]*mti[k+1]);return Math.max(0,Math.min(1,s))}
+function analyse(R,src,p,ir,dt,air,lw){
+ const dist=Math.max(.1,Math.hypot(p.x-src[0],p.y-src[1],p.z-src[2])),tD=dist/C,bins=ir[0].length,id=Math.min(bins-1,Math.floor(tD/dt));
+ const o={x:p.x,y:p.y,z:p.z,dist,EDT:[],T20:[],T30:[],C50:[],C80:[],D50:[],Ts:[],DRR:[],Lp:[],G:[]};const h=[];let ld=0,lA=0;
+ for(let b=0;b<6;b++){const hb=Float64Array.from(ir[b]);const ed=Math.exp(-(air?AIR[b]/(1000*10*Math.log10(Math.E)):0)*dist)/(4*Math.PI*dist*dist*C);hb[id]+=ed/dt;h.push(hb);
+  let tot=0,e50=0,e80=0,mo=0;for(let i=0;i<bins;i++)tot+=hb[i]*dt;
+  for(let i=id;i<bins;i++){const en=hb[i]*dt;if(i<id+50)e50+=en;if(i<id+80)e80+=en;mo+=(i+.5-id)*dt*en}
+  const W=1e-12*10**(lw[b]/10);o.Lp.push(10*Math.log10(Math.max(1e-30,RC2*W*tot/4e-10)));o.G.push(10*Math.log10(Math.max(1e-30,tot*4*Math.PI*100*C)));
+  o.C50.push(10*Math.log10(Math.max(1e-30,e50)/Math.max(1e-30,tot-e50)));o.C80.push(10*Math.log10(Math.max(1e-30,e80)/Math.max(1e-30,tot-e80)));
+  o.D50.push(tot>0?100*e50/tot:0);o.Ts.push(tot>0?mo/tot*1000:0);o.DRR.push(10*Math.log10(ed/Math.max(1e-30,tot-ed)));
+  o.EDT.push(decay(hb,dt,0,-10));o.T20.push(decay(hb,dt,-5,-25));o.T30.push(decay(hb,dt,-5,-35));
+  ld+=10**(o.Lp[b]/10);lA+=10**((o.Lp[b]+AW[b])/10)}
+ o.Lpt=10*Math.log10(ld);o.LpA=10*Math.log10(lA);
+ const pk=(a,b)=>isNaN(a)?b:a;o.BR=(pk(o.T30[0],o.T20[0])+pk(o.T30[1],o.T20[1]))/(pk(o.T30[2],o.T20[2])+pk(o.T30[3],o.T20[3]));
+ const h7=h.slice();const ex=(air?(AIR8-AIR[5])/(1000*10*Math.log10(Math.E)):0);const h8=new Float64Array(bins);for(let i=0;i<bins;i++)h8[i]=h[5][i]*Math.exp(-ex*(i+.5)*dt*C);h7.push(h8);
+ o.STI=stiFrom(h7,dt);o.early=firstOrder(R,src,[p.x,p.y,p.z]);return o}
+function firstOrder(R,s,r){const out=[],direct=Math.hypot(r[0]-s[0],r[1]-s[1],r[2]-s[2]);const lim=[R.L,R.W,R.H];
+ const planes=[[0,0],[0,1],[1,0],[1,1],[2,0],[2,1]];const names=['Wall W','Wall E','Wall S','Wall N','Floor','Ceiling'];
+ const idx=[[0,0,'Wall W'],[0,1,'Wall E'],[1,0,'Wall S'],[1,1,'Wall N'],[2,0,'Floor'],[2,1,'Ceiling']];
+ for(const[ax,hi,nm]of idx){const w=hi?lim[ax]:0,im=[...s];im[ax]=2*w-s[ax];const len=Math.hypot(r[0]-im[0],r[1]-im[1],r[2]-im[2]);
+  const si=hi?(ax*2+1):(ax*2);const a=(R.surf[si==0?0:si].a);
+  const mid=.5*(a[2]+a[3]);out.push({s:nm,ms:(len-direct)/C*1000,db:10*Math.log10((1-mid)*direct*direct/(len*len))})}
+ out.sort((x,y)=>x.ms-y.ms);return out}
+
+// ---------- UI
+function f(v,d){return(v==null||isNaN(v)||!isFinite(v))?'-':v.toFixed(d)}
+const mid=a=>.5*(a[2]+a[3]);
+function ramp(t){t=Math.max(0,Math.min(1,t));const st=[[68,1,84],[59,82,139],[33,145,140],[94,201,98],[253,231,37]];const x=t*4,i=Math.min(3,Math.floor(x)),u=x-i;return`rgb(${st[i].map((c,k)=>Math.round(c+(st[i+1][k]-c)*u)).join(',')})`}
+function hv(o){const b=+$('bd').value,pick=a=>b<0?mid(a):a[b];switch($('hm').value){case'C50':return pick(o.C50);case'C80':return pick(o.C80);case'D50':return pick(o.D50);case'STI':return o.STI;case'LpA':return o.LpA;case'Lp':return o.Lpt;case'G':return pick(o.G);case'T30':return pick(o.T30);case'EDT':return pick(o.EDT)}return NaN}
+const cv=$('plan'),cx=cv.getContext('2d');let sc=1,ox0=0,oy0=0;
+function layout(R){const m=30;sc=Math.min((cv.width-2*m)/R.L,(cv.height-2*m)/R.W);ox0=(cv.width-R.L*sc)/2;oy0=(cv.height-R.W*sc)/2}
+const X=x=>ox0+x*sc,Y=y=>cv.height-oy0-y*sc;
+function draw(){const R=room();layout(R);cx.clearRect(0,0,cv.width,cv.height);cx.fillStyle='#eee';cx.fillRect(X(0),Y(R.W),R.L*sc,R.W*sc);
+ let lo=1e9,hi=-1e9;const vals=gridRes.map(hv);if($('hm').value!=='none'){vals.forEach(v=>{if(isFinite(v)){lo=Math.min(lo,v);hi=Math.max(hi,v)}});
+  if(hi-lo<1e-9)hi=lo+1;const cs=GRIDSP*sc;gridRes.forEach((g,i)=>{if(!isFinite(vals[i]))return;cx.globalAlpha=.88;cx.fillStyle=ramp((vals[i]-lo)/(hi-lo));cx.fillRect(X(g.x)-cs/2,Y(g.y)-cs/2,cs+1,cs+1)});cx.globalAlpha=1}
+ $('lo').textContent=isFinite(lo)?lo.toFixed(2):'-';$('hi').textContent=isFinite(hi)?hi.toFixed(2):'-';
+ cx.strokeStyle='#111';cx.lineWidth=3;cx.strokeRect(X(0),Y(R.W),R.L*sc,R.W*sc);
+ if(paths){cx.lineWidth=1;paths.forEach(p=>{cx.strokeStyle='rgba(220,40,40,.28)';cx.beginPath();p.pts.forEach((q,i)=>i?cx.lineTo(X(q[0]),Y(q[1])):cx.moveTo(X(q[0]),Y(q[1])));cx.stroke();
+  const d=animT*C;let pos=p.pts[p.pts.length-1];for(let k=1;k<p.pts.length;k++){if(p.dist[k]>=d){const u=(d-p.dist[k-1])/Math.max(1e-9,p.dist[k]-p.dist[k-1]);pos=p.pts[k-1].map((v,j)=>v+(p.pts[k][j]-v)*u);break}}
+  cx.fillStyle='#ff5a1f';cx.beginPath();cx.arc(X(pos[0]),Y(pos[1]),3.5,0,7);cx.fill()})}
+ rx.forEach((p,i)=>{cx.fillStyle='#1e90ff';cx.strokeStyle='#fff';cx.lineWidth=2;cx.fillRect(X(p.x)-6,Y(p.y)-6,12,12);cx.strokeRect(X(p.x)-6,Y(p.y)-6,12,12);cx.fillStyle='#0b2e6b';cx.font='bold 12px sans-serif';cx.fillText('R'+(i+1),X(p.x)+9,Y(p.y)-8)});
+ const sx=+$('sx').value,sy=+$('sy').value;cx.fillStyle='#e11';cx.strokeStyle='#fff';cx.lineWidth=2;cx.beginPath();cx.arc(X(sx),Y(sy),9,0,7);cx.fill();cx.stroke();cx.fillStyle='#e11';cx.font='bold 12px sans-serif';cx.fillText('S',X(sx)+11,Y(sy)-10)}
+let GRIDSP=1;
+function table(){const t=$('tbl');t.innerHTML='<tr><th>Rx</th><th>Dist m</th><th>EDT s</th><th>T20 s</th><th>T30 s</th><th>BR</th><th>C50 dB</th><th>C80 dB</th><th>D50 %</th><th>Ts ms</th><th>DRR dB</th><th>SPL dB</th><th>SPL dB(A)</th><th>G dB</th><th>STI</th><th>1st refl ms</th></tr>'+
+ res.map((o,i)=>`<tr class="${i==sel?'sel':''}" data-i="${i}"><td>R${i+1}</td><td>${f(o.dist,1)}</td><td>${f(mid(o.EDT),2)}</td><td>${f(mid(o.T20),2)}</td><td>${f(mid(o.T30),2)}</td><td>${f(o.BR,2)}</td><td>${f(mid(o.C50),1)}</td><td>${f(mid(o.C80),1)}</td><td>${f(mid(o.D50),0)}</td><td>${f(mid(o.Ts),0)}</td><td>${f(mid(o.DRR),1)}</td><td>${f(o.Lpt,1)}</td><td>${f(o.LpA,1)}</td><td>${f(mid(o.G),1)}</td><td>${f(o.STI,2)}</td><td>${f(o.early[0]&&o.early[0].ms,1)}</td></tr>`).join('');
+ t.querySelectorAll('tr[data-i]').forEach(tr=>tr.onclick=()=>{sel=+tr.dataset.i;table();detail()});detail()}
+function detail(){const o=res[sel];if(!o){$('det').textContent='Run the analysis first.';return}
+ let s=`R${sel+1} at (${o.x.toFixed(1)}, ${o.y.toFixed(1)}, ${o.z.toFixed(1)}) m   distance ${o.dist.toFixed(1)} m\nBand   EDT   T20   T30   C50   C80  D50%   Ts   DRR   SPL     G\n`;
+ for(let b=0;b<6;b++)s+=`${String(BANDS[b]).padEnd(5)}${[f(o.EDT[b],2),f(o.T20[b],2),f(o.T30[b],2),f(o.C50[b],1),f(o.C80[b],1),f(o.D50[b],0),f(o.Ts[b],0),f(o.DRR[b],1),f(o.Lp[b],1),f(o.G[b],1)].map(x=>x.padStart(6)).join('')}\n`;
+ s+=`\nOverall ${o.Lpt.toFixed(1)} dB, A-weighted ${o.LpA.toFixed(1)} dB(A), STI ${o.STI.toFixed(2)}, bass ratio ${f(o.BR,2)}\nFirst-order reflections after the direct sound:\n`;
+ s+=o.early.map(e=>`  +${e.ms.toFixed(1).padStart(5)} ms  ${e.db.toFixed(1).padStart(6)} dB  ${e.s}`).join('\n');$('det').textContent=s}
+function run(){const R=room(),src=[+$('sx').value,+$('sy').value,+$('sz').value];
+ if(src[0]<0||src[0]>R.L||src[1]<0||src[1]>R.W||src[2]<0||src[2]>R.H){$('prog').textContent='The source is outside the room.';return}
+ GRIDSP=Math.max(.5,Math.ceil(Math.max(R.L,R.W)/16*4)/4);const g=[];
+ for(let x=GRIDSP/2;x<R.L;x+=GRIDSP)for(let y=GRIDSP/2;y<R.W;y+=GRIDSP)g.push({x,y,z:1.2});
+ const pts=rx.map(p=>({x:p.x,y:p.y,z:1.2})).concat(g);$('run').disabled=true;
+ const scat=Math.max(0,Math.min(1,+$('scat').value)),rays=Math.min(40000,Math.max(1000,+$('rays').value|0));
+ trace(R,src,pts,rays,scat,true,LW[+$('lw').value],p=>$('prog').textContent='Tracing rays... '+Math.round(p*100)+'%',all=>{
+  res=all.slice(0,rx.length);gridRes=all.slice(rx.length);sel=Math.min(sel,Math.max(0,res.length-1));$('run').disabled=false;$('prog').textContent=`Done: ${rays} rays, ${rx.length} listeners, ${g.length} heat-map points.`;table();draw()})}
+function makePaths(){const R=room(),r=rng(3),scat=+$('scat').value,src=[+$('sx').value,+$('sy').value,+$('sz').value],out=[];
+ for(let i=0;i<60;i++){let o=[...src],d=sphere(r),path=0;const pts=[[...o]],dist=[0];
+  for(let k=0;k<40&&path<.2*C;k++){const[tt,si]=hitBox(R,o,d),len=Math.min(tt,.2*C-path);o=[o[0]+d[0]*len,o[1]+d[1]*len,o[2]+d[2]*len];path+=len;pts.push([...o]);dist.push(path);if(tt>=1e8||len<tt)break;
+   const n=NORM[si];if(r()<scat)d=lambert(n,r);else{const dn=d[0]*n[0]+d[1]*n[1]+d[2]*n[2];d=[d[0]-2*dn*n[0],d[1]-2*dn*n[1],d[2]-2*dn*n[2]]}}
+  out.push({pts,dist})}return out}
+$('run').onclick=run;
+$('anim').onclick=()=>{if(timer){clearInterval(timer);timer=null;paths=null;$('anim').textContent='Show reflections';draw();return}
+ paths=makePaths();animT=0;$('anim').textContent='Stop reflections';timer=setInterval(()=>{animT+=.0012;if(animT>.2)animT=0;draw()},30)};
+$('clr').onclick=()=>{rx=[];res=[];gridRes=[];table();draw()};
+['L','W','H','mFloor','mWall','mCeil','hm','bd','sx','sy'].forEach(id=>$(id).addEventListener('change',()=>{if(['L','W','H','mFloor','mWall','mCeil','sx','sy'].includes(id)){res=[];gridRes=[]; if(paths)paths=makePaths()}draw();table()}));
+// mouse: drag source, click to add/remove listeners
+let drag=false;function world(e){const b=cv.getBoundingClientRect(),px=(e.clientX-b.left)*cv.width/b.width,py=(e.clientY-b.top)*cv.height/b.height;return[(px-ox0)/sc,(cv.height-oy0-py)/sc]}
+cv.onmousedown=e=>{const R=room(),[x,y]=world(e);if(Math.hypot(x-+$('sx').value,y-+$('sy').value)<.5){drag=true;return}
+ const i=rx.findIndex(p=>Math.hypot(p.x-x,p.y-y)<.4);if(i>=0){rx.splice(i,1);res=[];gridRes=[];table();draw();return}
+ if(x>0&&x<R.L&&y>0&&y<R.W&&rx.length<6){rx.push({x:+x.toFixed(2),y:+y.toFixed(2)});res=[];gridRes=[];table();draw()}};
+cv.onmousemove=e=>{if(!drag)return;const R=room(),[x,y]=world(e);$('sx').value=Math.max(.1,Math.min(R.L-.1,x)).toFixed(2);$('sy').value=Math.max(.1,Math.min(R.W-.1,y)).toFixed(2);if(paths)paths=makePaths();draw()};
+window.onmouseup=()=>{if(drag){drag=false;res=[];gridRes=[];table();draw()}};
+draw();table();run();
+</script></body></html>

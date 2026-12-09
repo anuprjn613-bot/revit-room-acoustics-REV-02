@@ -117,6 +117,124 @@ namespace RoomAcoustics.Revit
             return input;
         }
 
+
+        /// <summary>
+        /// Triangulated room envelope for ray tracing. Where the bounding-element sub-faces cover the room face
+        /// (97 percent or more) each sub-face is used, so doors and windows keep their own material. Otherwise the
+        /// room face is used with the material of its largest sub-face (or a default from the face direction).
+        /// </summary>
+        public RayScene BuildRayScene(Room room, MaterialLibrary lib, double scatter, List<string> notes)
+        {
+            SpatialElementGeometryResults results = _calc.CalculateSpatialElementGeometry(room);
+            Solid solid = results.GetGeometry();
+            var raw = new List<XYZ[]>();
+            var rawGroup = new List<int>();
+            var groups = new List<RayGroup>();
+            var index = new Dictionary<string, int>();
+            int fallbackFaces = 0;
+
+            foreach (Face face in solid.Faces)
+            {
+                XYZ n = FaceNormal(face);
+                double faceArea = face.Area * Ft2;
+                IList<SpatialElementBoundarySubface> subs = results.GetBoundaryFaceInfo(face);
+                double covered = 0;
+                foreach (SpatialElementBoundarySubface sub in subs) covered += sub.GetSubface().Area * Ft2;
+
+                if (subs.Count > 0 && covered >= 0.97 * faceArea)
+                {
+                    foreach (SpatialElementBoundarySubface sub in subs)
+                    {
+                        if (sub.GetSubface().Area * Ft2 <= 1e-6) continue;
+                        int g = GroupFor(sub, n, lib, groups, index);
+                        AddMesh(sub.GetSubface(), g, raw, rawGroup);
+                    }
+                }
+                else
+                {
+                    fallbackFaces++;
+                    SpatialElementBoundarySubface best = null; double bestA = 0;
+                    foreach (SpatialElementBoundarySubface sub in subs)
+                    {
+                        double a = sub.GetSubface().Area;
+                        if (a > bestA) { bestA = a; best = sub; }
+                    }
+                    int g = best != null ? GroupFor(best, n, lib, groups, index) : DefaultGroup(n, lib, groups, index);
+                    AddMesh(face, g, raw, rawGroup);
+                }
+            }
+            if (fallbackFaces > 0)
+                notes.Add(fallbackFaces + " room face(s) are not fully covered by bounding elements; they use the main bounding material or a default.");
+            if (raw.Count == 0) throw new InvalidOperationException("The room has no usable geometry.");
+
+            double minX = double.MaxValue, minY = double.MaxValue, minZ = double.MaxValue;
+            foreach (XYZ[] t in raw) foreach (XYZ p in t)
+            { minX = Math.Min(minX, p.X); minY = Math.Min(minY, p.Y); minZ = Math.Min(minZ, p.Z); }
+
+            var scene = new RayScene { Origin = new Vec3(minX * Ft, minY * Ft, minZ * Ft) };
+            foreach (RayGroup g in groups)
+            {
+                scene.Groups.Add(g);
+                scene.AddMaterial(new RayMaterial { Id = g.LibraryId, Scatter = scatter });
+            }
+            for (int i = 0; i < raw.Count; i++)
+            {
+                XYZ[] t = raw[i];
+                scene.AddTriangle(ToLocal(t[0], minX, minY, minZ), ToLocal(t[1], minX, minY, minZ), ToLocal(t[2], minX, minY, minZ),
+                                  rawGroup[i], groups[rawGroup[i]].Label);
+            }
+            foreach (Tri t in scene.Tris) groups[t.Mat].Area += t.Area;
+            scene.Finish();
+            scene.ApplyLibrary(lib, scatter);
+            return scene;
+        }
+
+        static Vec3 ToLocal(XYZ p, double minX, double minY, double minZ)
+        {
+            return new Vec3((p.X - minX) * Ft, (p.Y - minY) * Ft, (p.Z - minZ) * Ft);
+        }
+
+        static void AddMesh(Face face, int group, List<XYZ[]> raw, List<int> rawGroup)
+        {
+            Mesh mesh = face.Triangulate();
+            if (mesh == null) return;
+            for (int i = 0; i < mesh.NumTriangles; i++)
+            {
+                MeshTriangle mt = mesh.get_Triangle(i);
+                raw.Add(new XYZ[] { mt.get_Vertex(0), mt.get_Vertex(1), mt.get_Vertex(2) });
+                rawGroup.Add(group);
+            }
+        }
+
+        int GroupFor(SpatialElementBoundarySubface sub, XYZ n, MaterialLibrary lib, List<RayGroup> groups, Dictionary<string, int> index)
+        {
+            Element el; Document owner;
+            ResolveElement(sub.SpatialBoundaryElement, out el, out owner);
+            string cat, typeName, matName, fallback;
+            Describe(owner, el, sub.GetBoundingElementFace(), n, out cat, out typeName, out matName, out fallback);
+            string label = cat + (typeName.Length > 0 ? ": " + typeName : "");
+            string zone = ZoneOf(n);
+            string key = label + "|" + matName + "|" + fallback + "|" + zone;
+            int g;
+            if (index.TryGetValue(key, out g)) return g;
+            bool matched;
+            string id = lib.Match(matName, fallback, out matched);
+            groups.Add(new RayGroup { Label = label + " (" + zone + ")", SourceName = matName, Zone = zone, LibraryId = id, Matched = matched });
+            index[key] = groups.Count - 1;
+            return groups.Count - 1;
+        }
+
+        int DefaultGroup(XYZ n, MaterialLibrary lib, List<RayGroup> groups, Dictionary<string, int> index)
+        {
+            string fb = FallbackFromNormal(n), zone = ZoneOf(n);
+            string key = "Default|" + fb + "|" + zone;
+            int g;
+            if (index.TryGetValue(key, out g)) return g;
+            groups.Add(new RayGroup { Label = "Unbounded face, default (" + zone + ")", SourceName = "", Zone = zone, LibraryId = fb, Matched = false });
+            index[key] = groups.Count - 1;
+            return groups.Count - 1;
+        }
+
         static XYZ FaceNormal(Face f)
         {
             try
