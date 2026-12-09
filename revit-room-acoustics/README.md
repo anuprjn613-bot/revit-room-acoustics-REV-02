@@ -103,6 +103,12 @@ with energy detection spheres, per-band absorption, scattering, air absorption; 
 analytic. Tested (see `tests/`) against Eyring/Sabine and diffuse-field theory in a shoebox, free-field inverse square law,
 and image-source geometry. `preview/ray-analysis.html` is a browser demo of the same idea.
 
+Non-rectangular rooms, mixed finishes, furniture and people: the room is read as a triangle mesh, so L-shapes, angled walls and
+sloping ceilings work (tested on an L-shaped room). Every distinct finish keeps its own absorption. Lines from the **Extra surfaces** tab
+(panels, glass, furniture) and **people** (seated/standing, saved from the Ray analysis tab as lines using the `person_seated` /
+`person_standing` materials, where the area column is the number of people) are added as absorption spread evenly through the room,
+and the same lines feed the Rooms RT table. Furniture and people do not block or scatter rays.
+
 Limits: geometric acoustics only (no diffraction, room modes or interference, so 125/250 Hz are indicative); results are
 statistical (more rays = smoother); omnidirectional source only; doors, windows and furniture take the material of the model
 face they belong to; the 8 kHz band for STI is extrapolated from 4 kHz. The Revit part has not been run in real Revit.

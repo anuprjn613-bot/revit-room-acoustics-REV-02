@@ -29,6 +29,7 @@ pre{margin:0;font:12px/1.4 Consolas,monospace;white-space:pre-wrap}
  <div class="card"><h2>1. Room</h2>
   <div class="row"><div><label>Length m</label><input id="L" type="number" value="12" step="0.5" min="3"></div><div><label>Width m</label><input id="W" type="number" value="8" step="0.5" min="3"></div><div><label>Height m</label><input id="H" type="number" value="3.2" step="0.1" min="2"></div></div>
   <label>Floor</label><select id="mFloor"></select><label>Walls</label><select id="mWall"></select><label>Ceiling</label><select id="mCeil"></select>
+  <div class="row2"><div><label>People seated</label><input id="ppl" type="number" value="0" step="5" min="0"></div><div><label>Furniture, % of floor</label><input id="fur" type="number" value="0" step="10" min="0"></div></div>
   <div class="row2"><div><label>Scattering 0-1</label><input id="scat" type="number" value="0.2" step="0.05" min="0" max="1"></div><div><label>Rays</label><input id="rays" type="number" value="8000" step="1000" min="1000" max="40000"></div></div>
  </div>
  <div class="card" style="margin-top:12px"><h2>2. Source and listeners</h2>
@@ -89,10 +90,11 @@ function surfAlpha(R,i){return R.surf[i].a}
 
 // ---------- engine
 function trace(R,src,pts,rays,scat,air,lw,cb,done){
- const nb=6,dt=0.001;let T=0;const eq=[];for(let b=0;b<6;b++){let A=0;for(let k=0;k<6;k++){const S=[R.W*R.H,R.W*R.H,R.L*R.H,R.L*R.H,R.L*R.W,R.L*R.W][k];A+=S*surfAlpha(R,k)[b]}T=Math.max(T,.161*R.V/A)}
+ const nb=6,dt=0.001;let T=0;const eq=[];for(let b=0;b<6;b++){let A=0;for(let k=0;k<6;k++){const S=[R.W*R.H,R.W*R.H,R.L*R.H,R.L*R.H,R.L*R.W,R.L*R.W][k];A+=S*surfAlpha(R,k)[b]}A+=(+$('ppl').value||0)*[.2,.3,.4,.45,.5,.5][b];T=Math.max(T,.161*R.V/A)}
  const tmax=Math.max(1,Math.min(8,1.5*T+.3)),bins=Math.floor(tmax/dt)+1,vs=4/3*Math.PI*RAD**3,nr=pts.length;
  const ir=pts.map(()=>Array.from({length:nb},()=>new Float32Array(bins)));
- const m=BANDS.map((_,b)=>air?AIR[b]/(1000*10*Math.log10(Math.E)):0);
+ const SEAT=[.2,.3,.4,.45,.5,.5],FURN=[.1,.2,.3,.35,.4,.4],ppl=Math.max(0,+$('ppl').value||0),fur=Math.max(0,+$('fur').value||0)/100;
+ const m=BANDS.map((_,b)=>(air?AIR[b]/(1000*10*Math.log10(Math.E)):0)+(ppl*SEAT[b]+R.L*R.W*fur*FURN[b])/(4*R.V));
  const r=rng(7),maxPath=tmax*C,w0=1/rays;let ray=0;
  function chunk(){const end=Math.min(rays,ray+400);
   for(;ray<end;ray++){let o=[...src],d=sphere(r),e=[1,1,1,1,1,1],path=0,seg=0;
@@ -189,7 +191,7 @@ $('run').onclick=run;
 $('anim').onclick=()=>{if(timer){clearInterval(timer);timer=null;paths=null;$('anim').textContent='Show reflections';draw();return}
  paths=makePaths();animT=0;$('anim').textContent='Stop reflections';timer=setInterval(()=>{animT+=.0012;if(animT>.2)animT=0;draw()},30)};
 $('clr').onclick=()=>{rx=[];res=[];gridRes=[];table();draw()};
-['L','W','H','mFloor','mWall','mCeil','hm','bd','sx','sy'].forEach(id=>$(id).addEventListener('change',()=>{if(['L','W','H','mFloor','mWall','mCeil','sx','sy'].includes(id)){res=[];gridRes=[]; if(paths)paths=makePaths()}draw();table()}));
+['L','W','H','mFloor','mWall','mCeil','hm','bd','sx','sy','ppl','fur'].forEach(id=>$(id).addEventListener('change',()=>{if(['L','W','H','mFloor','mWall','mCeil','sx','sy','ppl','fur'].includes(id)){res=[];gridRes=[]; if(paths)paths=makePaths()}draw();table()}));
 // mouse: drag source, click to add/remove listeners
 let drag=false;function world(e){const b=cv.getBoundingClientRect(),px=(e.clientX-b.left)*cv.width/b.width,py=(e.clientY-b.top)*cv.height/b.height;return[(px-ox0)/sc,(cv.height-oy0-py)/sc]}
 cv.onmousedown=e=>{const R=room(),[x,y]=world(e);if(Math.hypot(x-+$('sx').value,y-+$('sy').value)<.5){drag=true;return}

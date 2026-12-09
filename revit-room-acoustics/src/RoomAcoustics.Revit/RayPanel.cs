@@ -71,6 +71,9 @@ namespace RoomAcoustics.Revit
         readonly Func<List<RoomRef>> _listRooms;
         readonly Func<long, double, List<string>, RayScene> _load;
         readonly MaterialLibrary _lib;
+        readonly Func<string, List<ManualSurface>> _manualFor;
+        readonly Action<string, string, string, double> _setLine;
+        string _roomKey = "";
 
         RayScene _scene;
         readonly ComboBox _room = new ComboBox { MinWidth = 260 };
@@ -80,6 +83,7 @@ namespace RoomAcoustics.Revit
         readonly DataGrid _rxGrid = new DataGrid();
         readonly ObservableCollection<MatRow> _mats = new ObservableCollection<MatRow>();
         readonly DataGrid _matGrid = new DataGrid();
+        readonly TextBox _seated = Num("0"), _standing = Num("0"), _furn = Num("0");
         readonly TextBox _rays = Num("20000"), _scatter = Num("0.2"), _radius = Num("0.5"), _spacing = Num("1.0"), _rxHeight = Num("1.2");
         readonly CheckBox _air = new CheckBox { Content = "Air absorption", IsChecked = true, Margin = new Thickness(0, 4, 0, 0) };
         readonly ComboBox _heat = new ComboBox();
@@ -109,9 +113,10 @@ namespace RoomAcoustics.Revit
 
         static TextBox Num(string t) { return new TextBox { Text = t, Width = 60, Margin = new Thickness(2, 0, 6, 0) }; }
 
-        public RayPanel(Func<List<RoomRef>> listRooms, Func<long, double, List<string>, RayScene> load, MaterialLibrary lib)
+        public RayPanel(Func<List<RoomRef>> listRooms, Func<long, double, List<string>, RayScene> load, MaterialLibrary lib,
+                        Func<string, List<ManualSurface>> manualFor, Action<string, string, string, double> setLine)
         {
-            _listRooms = listRooms; _load = load; _lib = lib;
+            _listRooms = listRooms; _load = load; _lib = lib; _manualFor = manualFor; _setLine = setLine;
             BuildUi();
         }
 
@@ -166,7 +171,17 @@ namespace RoomAcoustics.Revit
             _rxGrid.CellEditEnding += (s, e) => Dispatcher.BeginInvoke(new Action(Redraw));
             left.Children.Add(_rxGrid);
 
-            left.Children.Add(Label("4. Settings"));
+            left.Children.Add(Label("4. People and furniture"));
+            var occ = new WrapPanel();
+            occ.Children.Add(new TextBlock { Text = "People seated", VerticalAlignment = VerticalAlignment.Center }); occ.Children.Add(_seated);
+            occ.Children.Add(new TextBlock { Text = "standing", VerticalAlignment = VerticalAlignment.Center }); occ.Children.Add(_standing);
+            occ.Children.Add(Btn("Save people", (s, e) => SavePeople()));
+            occ.Children.Add(new TextBlock { Text = "Furnishings % of floor", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 4, 0, 0) });
+            occ.Children.Add(_furn);
+            left.Children.Add(occ);
+            left.Children.Add(new TextBlock { Text = "People and any lines in the 'Extra surfaces' tab for this room (panels, furniture, glass) are added to the ray model as absorption spread evenly through the room. They do not block or scatter rays.", FontSize = 11, Foreground = Brushes.Gray, TextWrapping = TextWrapping.Wrap });
+
+            left.Children.Add(Label("5. Settings"));
             var set = new WrapPanel();
             set.Children.Add(new TextBlock { Text = "Rays", VerticalAlignment = VerticalAlignment.Center }); set.Children.Add(_rays);
             set.Children.Add(new TextBlock { Text = "Scattering 0-1", VerticalAlignment = VerticalAlignment.Center }); set.Children.Add(_scatter);
@@ -191,7 +206,7 @@ namespace RoomAcoustics.Revit
             go.Children.Add(Btn("Export CSV", (s, e) => ExportCsv()));
             left.Children.Add(go);
 
-            left.Children.Add(Label("5. Surface materials (change one, then Run again)"));
+            left.Children.Add(Label("6. Surface materials (change one, then Run again)"));
             _matGrid.AutoGenerateColumns = false; _matGrid.CanUserAddRows = false; _matGrid.Height = 170;
             _matGrid.Columns.Add(new DataGridTextColumn { Header = "Surface", Binding = new Binding("Surface") { Mode = BindingMode.OneWay }, Width = 160, IsReadOnly = true });
             _matGrid.Columns.Add(new DataGridTextColumn { Header = "m2", Binding = new Binding("Area") { Mode = BindingMode.OneWay }, Width = 45, IsReadOnly = true });
@@ -287,7 +302,9 @@ namespace RoomAcoustics.Revit
             try
             {
                 var notes = new List<string>();
+                _roomKey = rr.Key ?? "";
                 _scene = _load(rr.Id, Parse(_scatter, 0.2), notes);
+                LoadPeople();
                 _mats.Clear();
                 for (int i = 0; i < _scene.Groups.Count; i++)
                 {
@@ -303,6 +320,25 @@ namespace RoomAcoustics.Revit
                 Redraw();
             }
             catch (Exception ex) { _status.Text = "Could not read the room: " + ex.Message; }
+        }
+
+        void LoadPeople()
+        {
+            double se = 0, st = 0;
+            foreach (ManualSurface m in _manualFor(_roomKey))
+            {
+                if (m.MaterialId == "person_seated") se += m.Area;
+                if (m.MaterialId == "person_standing") st += m.Area;
+            }
+            _seated.Text = Math.Round(se).ToString(); _standing.Text = Math.Round(st).ToString();
+        }
+
+        void SavePeople()
+        {
+            if (_scene == null) { _status.Text = "Load a room first."; return; }
+            _setLine(_roomKey, "People, seated", "person_seated", Math.Max(0, Math.Round(Parse(_seated, 0))));
+            _setLine(_roomKey, "People, standing", "person_standing", Math.Max(0, Math.Round(Parse(_standing, 0))));
+            _status.Text = "People saved as lines in the Extra surfaces tab for this room. They are used by Run analysis and by the Rooms RT table.";
         }
 
         void ApplyMaterialEdits()
@@ -516,6 +552,7 @@ namespace RoomAcoustics.Revit
             ApplyMaterialEdits();
             double scatter = Math.Max(0, Math.Min(1, Parse(_scatter, 0.2)));
             _scene.ApplyLibrary(_lib, scatter);
+            List<string> exNotes = _scene.SetExtras(_manualFor(_roomKey), _lib, Math.Max(0, Parse(_furn, 0)) / 100.0);
             var src = new Vec3(Parse(_sx, 0), Parse(_sy, 0), Parse(_sz, 1.5));
             if (!_scene.IsInside(src)) { _status.Text = "The source is outside the room. Click inside the plan or change X, Y, Z."; return; }
             var pts = new List<Vec3>();
@@ -560,7 +597,7 @@ namespace RoomAcoustics.Revit
                     _gridRes = all.Skip(nUser).ToList();
                     ShowResults();
                     Redraw();
-                    _status.Text = string.Format("Done: {0} rays, {1} receivers and {2} heat-map points. Ray tracing is statistical: more rays give smoother values. T30 shows '-' where the decay was too short to measure.", opt.Rays, nUser, _gridRes.Count);
+                    _status.Text = string.Format("Done: {0} rays, {1} receivers and {2} heat-map points. Ray tracing is statistical: more rays give smoother values. T30 shows '-' where the decay was too short to measure. " + string.Join(" ", exNotes), opt.Rays, nUser, _gridRes.Count);
                 }));
             });
         }

@@ -55,6 +55,58 @@ namespace RoomAcoustics.Core
         public readonly List<RayGroup> Groups = new List<RayGroup>();
         public Vec3 Min, Max;
         public double Volume, TotalArea;
+        /// <summary>
+        /// Extra absorption in the room volume (furniture, people, panels not in the model), equivalent absorption area in m2 (sabins) per band.
+        /// The ray tracer spreads it evenly through the room, like air absorption: no shadowing, no position dependence.
+        /// </summary>
+        public double[] ExtraSabins = new double[Bands.Count];
+
+        /// <summary>
+        /// Convert the user's extra lines, furnishings allowance and people into ExtraSabins. Lines that replace model surface
+        /// count only the difference to the average finish of that zone. People: library materials 'person_seated' and 'person_standing',
+        /// where the line's area is the number of people. Returns notes to show the user.
+        /// </summary>
+        public List<string> SetExtras(IEnumerable<ManualSurface> manual, MaterialLibrary lib, double furnishingsFraction)
+        {
+            var notes = new List<string>();
+            var a = new double[Bands.Count];
+            var zoneA = new Dictionary<string, double>(); var zoneS = new Dictionary<string, double[]>();
+            foreach (var g in Groups)
+            {
+                AcousticMaterial m = lib.Find(g.LibraryId); if (m == null) continue;
+                if (!zoneA.ContainsKey(g.Zone)) { zoneA[g.Zone] = 0; zoneS[g.Zone] = new double[Bands.Count]; }
+                zoneA[g.Zone] += g.Area;
+                for (int b = 0; b < Bands.Count; b++) zoneS[g.Zone][b] += g.Area * m.Alpha[b];
+            }
+            int people = 0; double lines = 0;
+            if (manual != null)
+                foreach (var ms in manual)
+                {
+                    if (ms.Area <= 0) continue;
+                    AcousticMaterial m = lib.Find(ms.MaterialId); if (m == null) continue;
+                    if (ms.MaterialId == "person_seated" || ms.MaterialId == "person_standing") people += (int)Math.Round(ms.Area);
+                    lines += 1;
+                    for (int b = 0; b < Bands.Count; b++)
+                    {
+                        double alpha = m.Alpha[b];
+                        if (ms.Deduct && ms.Zone != "Object" && zoneA.ContainsKey(ms.Zone) && zoneA[ms.Zone] > 0)
+                            alpha -= zoneS[ms.Zone][b] / zoneA[ms.Zone];
+                        a[b] += ms.Area * alpha;
+                    }
+                }
+            double floor = zoneA.ContainsKey("Floor") ? zoneA["Floor"] : 0;
+            AcousticMaterial fm = lib.Find(MaterialLibrary.Furnishings);
+            if (furnishingsFraction > 0 && fm != null && floor > 0)
+            {
+                for (int b = 0; b < Bands.Count; b++) a[b] += floor * furnishingsFraction * fm.Alpha[b];
+                notes.Add("Furnishings allowance " + (furnishingsFraction * 100).ToString("0") + "% of floor included.");
+            }
+            for (int b = 0; b < Bands.Count; b++) a[b] = Math.Max(0, a[b]);
+            ExtraSabins = a;
+            if (lines > 0) notes.Add(lines + " extra line(s) included" + (people > 0 ? ", " + people + " people" : "") + ": " + a[Bands.Idx500].ToString("0.0") + " m2 sabins at 500 Hz, spread evenly through the room.");
+            return notes;
+        }
+
         /// <summary>Model coordinates (m) of the scene's local origin; scene points are model points minus Origin.</summary>
         public Vec3 Origin;
 
@@ -199,6 +251,7 @@ namespace RoomAcoustics.Core
         {
             var a = new double[Bands.Count];
             foreach (var t in Tris) for (int b = 0; b < Bands.Count; b++) a[b] += t.Area * Mats[t.Mat].Alpha[b];
+            for (int b = 0; b < Bands.Count; b++) a[b] += ExtraSabins[b];
             var T = new double[Bands.Count];
             for (int b = 0; b < Bands.Count; b++) T[b] = a[b] > 1e-9 ? 0.161 * Volume / a[b] : 10;
             return T;

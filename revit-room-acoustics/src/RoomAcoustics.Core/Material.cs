@@ -171,6 +171,9 @@ namespace RoomAcoustics.Core
             a("wall_absorber", "Fabric-wrapped absorptive wall panel 50 mm", "Wall", new[] { .15, .50, .90, 1.0, 1.0, .95 }, "acoustic panel;absorber;fabric panel;wall panel acoustic;mineral wool");
             a("curtain", "Heavy curtain, draped", "Wall", new[] { .07, .31, .49, .75, .70, .60 }, "curtain;drape;fabric");
             a("seating", "Audience seating, occupied (per m2 of seated area)", "Added", new[] { .60, .74, .88, .96, .93, .85 }, "seating;audience");
+            // Occupancy: use as an 'Object' extra line where the AREA column is the NUMBER OF PEOPLE. Values are equivalent absorption area per person (m2 sabins), typical and approximate.
+            a("person_seated", "Person, seated (area column = number of people)", "Added", new[] { .20, .30, .40, .45, .50, .50 }, "");
+            a("person_standing", "Person, standing (area column = number of people)", "Added", new[] { .15, .30, .45, .50, .50, .45 }, "");
             a("furnishings", "Furnishings allowance (per m2 floor, soft furnishings)", "Added", new[] { .10, .20, .30, .35, .40, .40 }, "furnish;furniture");
 
             // Added from the General RT sheet (values from the RT_2928 sheet). No keywords, so they never change automatic Revit-name matching: pick them in the manual lines.

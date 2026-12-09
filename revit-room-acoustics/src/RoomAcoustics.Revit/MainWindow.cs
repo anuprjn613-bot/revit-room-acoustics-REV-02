@@ -174,7 +174,7 @@ namespace RoomAcoustics.Revit
             var rayPanel = new RayPanel(
                 () => RayRoomLoader.ListRooms(_doc),
                 (id, scatter, notes) => RayRoomLoader.Load(_doc, _criteria, _lib, id, scatter, notes),
-                _lib);
+                _lib, ManualFor, SetManualLine);
             tabs.Items.Add(new TabItem { Header = "Ray analysis", Content = rayPanel });
 
             root.Children.Add(tabs);
@@ -313,6 +313,31 @@ namespace RoomAcoustics.Revit
                 ManualSurface.Save(Settings.ManualPath, list);
             }
             catch (Exception ex) { _status.Text = "Could not save extra surface lines: " + ex.Message; }
+        }
+
+        List<ManualSurface> ManualFor(string key)
+        {
+            var list = new List<ManualSurface>();
+            foreach (var m in _manual)
+            {
+                if (m.Room != key || m.Area <= 0) continue;
+                var mat = _lib.Items.FirstOrDefault(x => x.Name == m.Material);
+                if (mat == null) continue;
+                list.Add(new ManualSurface { RoomKey = key, Zone = m.Zone ?? "Wall", Description = m.Description ?? "", MaterialId = mat.Id, Area = m.Area, Deduct = m.Deduct });
+            }
+            return list;
+        }
+
+        /// <summary>Create, update or remove one 'Object' line for a room (used for people counts).</summary>
+        void SetManualLine(string roomKey, string description, string materialId, double area)
+        {
+            var mat = _lib.Find(materialId);
+            if (mat == null) return;
+            var existing = _manual.FirstOrDefault(x => x.Room == roomKey && x.Description == description && x.Zone == "Object");
+            if (existing != null) _manual.Remove(existing);
+            if (area > 0)
+                _manual.Add(new ManualRow { Room = roomKey, Zone = "Object", Description = description, Material = mat.Name, Area = area, Deduct = false });
+            ManualChanged();
         }
 
         void ApplyManual()

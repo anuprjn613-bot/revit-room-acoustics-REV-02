@@ -11,6 +11,7 @@ namespace RoomAcoustics.Revit
     {
         public long Id;
         public string Label;
+        public string Key;   // room number (or name), the key used by the Extra surfaces lines
         public override string ToString() { return Label; }
     }
 
@@ -28,7 +29,7 @@ namespace RoomAcoustics.Revit
                 if (r.Area <= 0) continue;
                 string name = r.get_Parameter(BuiltInParameter.ROOM_NAME) != null ? r.get_Parameter(BuiltInParameter.ROOM_NAME).AsString() : "";
                 string lvl = r.Level != null ? r.Level.Name : "";
-                list.Add(new RoomRef { Id = r.Id.Value, Label = (r.Number ?? "") + " - " + name + " (" + lvl + ")" });
+                list.Add(new RoomRef { Id = r.Id.Value, Key = string.IsNullOrEmpty(r.Number) ? (name ?? "") : r.Number, Label = (r.Number ?? "") + " - " + name + " (" + lvl + ")" });
             }
             return list.OrderBy(x => x.Label).ToList();
         }

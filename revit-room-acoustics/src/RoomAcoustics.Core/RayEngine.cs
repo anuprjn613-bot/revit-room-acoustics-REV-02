@@ -116,7 +116,7 @@ namespace RoomAcoustics.Core
             int bins = (int)(tmax / dt) + 1;
             double rad = opt.ReceiverRadius, vs = 4.0 / 3.0 * Math.PI * rad * rad * rad;
             double[] airM = new double[nb];
-            for (int b = 0; b < nb; b++) airM[b] = Bands.AirM(b, opt.Air);
+            for (int b = 0; b < nb; b++) airM[b] = Bands.AirM(b, opt.Air) + (scene.Volume > 0 ? scene.ExtraSabins[b] / (4.0 * scene.Volume) : 0.0);
 
             // energy density per band per bin per receiver, for a unit-energy pulse
             var ir = new float[nr][][];
